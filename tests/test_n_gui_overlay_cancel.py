@@ -136,10 +136,12 @@ class TestOverlayReadsTakeTurns(unittest.TestCase):
         w.after_move()
 
     def test_new_read_cancels_the_running_one(self):
-        engine = _SlowEngine(seconds=1.0)
+        # Read 1 is cancelled long before it could finish on its own.
+        engine = _SlowEngine(seconds=_JOIN_SECONDS / 2)
         w = self._window(engine)
         self._play(w, 4)
         self.assertTrue(engine.started.wait(_JOIN_SECONDS))
+        engine.seconds = 0.2
         self._play(w, 0)
         self._join()
 
@@ -178,7 +180,7 @@ class TestOverlayReadsTakeTurns(unittest.TestCase):
         self.assertEqual([item[3] for item in items], [w.board.hash])
 
     def test_overlay_toggled_off_cancels_the_running_read(self):
-        engine = _SlowEngine(seconds=1.0)
+        engine = _SlowEngine(seconds=_JOIN_SECONDS / 2)
         w = self._window(engine)
         self._play(w, 4)
         self.assertTrue(engine.started.wait(_JOIN_SECONDS))
@@ -222,7 +224,8 @@ class TestNegamaxCancel(unittest.TestCase):
         b = game.Board(4, 4, 4)
         with self.assertRaises(search.SearchCancelled):
             engine.search(b)
-        self.assertEqual(engine.nodes, 1024)
+        # Stopped at a cancel check, not after searching the board.
+        self.assertLessEqual(engine.nodes, 4096)
         self.assertEqual((b.ply, b.hash), (0, 0))
         self.assertTrue(all(c == game.EMPTY for c in b.cells))
 

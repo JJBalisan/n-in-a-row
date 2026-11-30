@@ -500,8 +500,9 @@ class TicTacToeGUI:
                 ),
                 daemon=True,
             )
-            self._overlay_thread = worker
             worker.start()
+            # Only a started worker may be joined by the next read.
+            self._overlay_thread = worker
 
     def _think(
         self,
