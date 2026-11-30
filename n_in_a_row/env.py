@@ -133,7 +133,10 @@ class TicTacToeEnv:
             agent_plays: The trained agent's side when there is an opponent.
             illegal_move: 'raise' to raise InvalidMove, or 'lose' to end the
                 game with reward -1.
-            seed: Seeds the environment's ``rng``.
+            seed: Seeds only ``env.rng``, which the environment itself does
+                not draw from. It does not reach ``opponent``, which is
+                already built: callers seed the opponent themselves, for
+                example ``agents.load_agent(spec, random.Random(seed))``.
 
         Raises:
             ValueError: If ``illegal_move`` is neither 'raise' nor 'lose'.
