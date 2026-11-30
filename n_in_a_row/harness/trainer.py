@@ -35,10 +35,19 @@ class Policy:
         b1: Hidden biases.
         W2: Hidden-to-output weights.
         b2: Output biases, one per cell.
+        shape: ``(rows, cols, k)`` of the board the weights were trained
+            for, or None when unknown (weights saved before #73).
     """
 
+    shape: tuple[int, int, int] | None = None
+
     def __init__(
-        self, n_in: int, n_hidden: int, n_out: int, rng: np.random.Generator
+        self,
+        n_in: int,
+        n_hidden: int,
+        n_out: int,
+        rng: np.random.Generator,
+        shape: tuple[int, int, int] | None = None,
     ) -> None:
         """Initialises the weights (He for W1, Xavier-like for W2).
 
@@ -47,7 +56,9 @@ class Policy:
             n_hidden: Hidden units.
             n_out: Outputs, one per cell.
             rng: Draws the initial weights.
+            shape: ``(rows, cols, k)`` of the board to train for, if known.
         """
+        self.shape = None if shape is None else tuple(shape)
         self.W1 = rng.normal(0, np.sqrt(2.0 / n_in), (n_in, n_hidden))
         self.b1 = np.zeros(n_hidden)
         self.W2 = rng.normal(0, np.sqrt(1.0 / n_hidden), (n_hidden, n_out))
@@ -82,8 +93,11 @@ class Policy:
         return e / np.maximum(e.sum(axis=-1, keepdims=True), 1e-12)
 
     def save(self, path: str) -> None:
-        """Writes the weights to an ``.npz`` file."""
-        np.savez(path, W1=self.W1, b1=self.b1, W2=self.W2, b2=self.b2)
+        """Writes the weights, and the board shape if known, to ``.npz``."""
+        extra = {}
+        if self.shape is not None:
+            extra = dict(zip(("rows", "cols", "k"), self.shape))
+        np.savez(path, W1=self.W1, b1=self.b1, W2=self.W2, b2=self.b2, **extra)
 
     @classmethod
     def load(cls, path: str) -> Policy:
@@ -91,6 +105,8 @@ class Policy:
         d = np.load(path)
         p = cls.__new__(cls)
         p.W1, p.b1, p.W2, p.b2 = d["W1"], d["b1"], d["W2"], d["b2"]
+        if "rows" in d:
+            p.shape = (int(d["rows"]), int(d["cols"]), int(d["k"]))
         return p
 
 
@@ -128,6 +144,12 @@ class PolicyAgent(agents.Agent):
             raise ValueError(
                 f"weights fit a board of {self.policy.W2.shape[1]} cells, "
                 f"not {board.rows}x{board.cols}"
+            )
+        shape = self.policy.shape
+        if shape is not None and shape != (board.rows, board.cols, board.k):
+            raise ValueError(
+                f"weights fit {shape[0]}x{shape[1]}, {shape[2]} in a row, "
+                f"not {board.rows}x{board.cols}, {board.k} in a row"
             )
         m = rl_env.legal_mask(board)[None, :]
         p = self.policy.probs(x, m)[0]
@@ -358,7 +380,11 @@ def distil(
         positions, target_fn or solver_targets(depth), augment, log
     )
     policy = Policy(
-        X.shape[1], hidden, rows * cols, np.random.default_rng(seed)
+        X.shape[1],
+        hidden,
+        rows * cols,
+        np.random.default_rng(seed),
+        shape=(rows, cols, k),
     )
     return fit(
         policy, X, M, P, epochs=epochs, batch=batch, lr=lr, seed=seed, log=log

@@ -31,7 +31,7 @@ def _require_numpy(test):
 class TestPolicyShape(unittest.TestCase):
     def setUp(self):
         _require_numpy(self)
-        from n_in_a_row.harness import trainer  # noqa: PLC0415
+        from n_in_a_row.harness import trainer
 
         self.trainer = trainer
 
@@ -55,12 +55,14 @@ class TestPolicyShape(unittest.TestCase):
         agent = self.trainer.PolicyAgent(self._trained_3x4())
         agent.select(game.Board(3, 4, 3))  # The board it was trained on.
         for rows, cols, k in [(4, 3, 3), (3, 4, 4)]:
-            with self.subTest(rows=rows, cols=cols, k=k):
-                with self.assertRaisesRegex(ValueError, "3x4"):
-                    agent.select(game.Board(rows, cols, k))
+            with (
+                self.subTest(rows=rows, cols=cols, k=k),
+                self.assertRaisesRegex(ValueError, "3x4"),
+            ):
+                agent.select(game.Board(rows, cols, k))
 
     def test_weights_without_shape_keep_cell_check(self):
-        import numpy as np  # noqa: PLC0415
+        import numpy as np
 
         policy = self.trainer.Policy(36, 4, 12, np.random.default_rng(0))
         self.assertIsNone(policy.shape)

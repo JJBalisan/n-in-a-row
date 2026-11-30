@@ -125,7 +125,9 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     rng = np.random.default_rng(args.seed)
-    policy = train_policy.Policy(X.shape[1], args.hidden, rows * cols, rng)
+    policy = train_policy.Policy(
+        X.shape[1], args.hidden, rows * cols, rng, shape=(rows, cols, k)
+    )
     print("fitting")
     fit(
         policy,
