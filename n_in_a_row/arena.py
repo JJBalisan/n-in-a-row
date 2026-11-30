@@ -29,7 +29,13 @@ class GameRecord:
     winner: int | None = None  # 0 draw, 1 X, 2 O
 
     def result_for(self, player: int) -> float:
-        """Returns 1.0, 0.0 or -1.0: the game's result for ``player``."""
+        """Returns 1.0, 0.0 or -1.0: the game's result for ``player``.
+
+        Raises:
+            ValueError: If the record has no winner (an unfinished game).
+        """
+        if self.winner is None:
+            raise ValueError("record has no winner; the game is unfinished")
         if self.winner == game.DRAW:
             return 0.0
         return 1.0 if self.winner == player else -1.0
@@ -334,6 +340,9 @@ def replay(record: GameRecord) -> Iterator[tuple[game.Board, int, float]]:
 
     Yields:
         One (board, move, value) triple per move.
+
+    Raises:
+        ValueError: If the record has no winner.
     """
     board = game.Board(record.rows, record.cols, record.k)
     for move in record.moves:
