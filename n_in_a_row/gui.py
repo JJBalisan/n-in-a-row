@@ -77,6 +77,9 @@ class TicTacToeGUI:
         agent_lock: Held by a worker while it asks ``agent`` for a move.
             Every game that uses the same agent object shares one lock.
         solver_values: Per-move solver results for the overlay.
+        solver_engine: The one engine every overlay read uses. Its search
+            state is instance-wide, so reads take turns: see
+            :meth:`_read_position`.
         why: The engine's explanation of its last move, shown while the
             board is still at the position that move produced.
         why_ply: The ply count of that position.
@@ -121,6 +124,10 @@ class TicTacToeGUI:
         self.why = ""
         self.why_ply = -1
         self.solver_engine = search.Negamax(max_depth=None, time_limit=2.0)
+        # Each request for an overlay read bumps _overlay_read, which
+        # cancels any older read; _overlay_thread is the latest worker.
+        self._overlay_read = 0
+        self._overlay_thread: threading.Thread | None = None
         self.hover: int | None = None
 
         root.title("n-in-a-row")
@@ -461,6 +468,9 @@ class TicTacToeGUI:
 
     def after_move(self) -> None:
         """Kick off whatever background work the new position calls for."""
+        # Whatever this position calls for, an overlay read of an older
+        # one is no longer wanted: cancel it.
+        self._overlay_read += 1
         if self.board.is_terminal:
             self.draw()
             return
@@ -480,11 +490,18 @@ class TicTacToeGUI:
                 daemon=True,
             ).start()
         elif self.show_solver.get():
-            threading.Thread(
+            worker = threading.Thread(
                 target=self._read_position,
-                args=(self.generation, self.board.copy()),
+                args=(
+                    self.generation,
+                    self.board.copy(),
+                    self._overlay_read,
+                    self._overlay_thread,
+                ),
                 daemon=True,
-            ).start()
+            )
+            self._overlay_thread = worker
+            worker.start()
 
     def _think(
         self,
@@ -515,23 +532,54 @@ class TicTacToeGUI:
             time.sleep(remaining)
         self.queue.put(("move", generation, move, why))
 
-    def _read_position(self, generation: int, snapshot: game.Board) -> None:
+    def _read_position(
+        self,
+        generation: int,
+        snapshot: game.Board,
+        read: int,
+        previous: threading.Thread | None,
+    ) -> None:
         """Reads the solver values of one position and queues them.
 
+        One read searches at a time: the engine's search state is shared.
+        A newer request (see :meth:`after_move`) cancels this read, which
+        stops at the engine's next cancel check. Each read first waits for
+        the worker before it, and so for every older one, to finish; a
+        read cancelled while it waits never starts.
+
         Every empty board hashes to 0 and ``k`` is not hashed, so the read
-        is tagged with the game it belongs to, the board's shape and k, and
-        its hash; :meth:`_poll` drops it unless all three still match.
+        is tagged with the game it belongs to, the board's shape and k, its
+        hash and its request number; :meth:`_poll` drops it unless all four
+        still match, so a cancelled read is never drawn.
 
         Args:
             generation: The game's generation when the read was asked for.
             snapshot: A private copy of the position to read.
+            read: The request number, ``_overlay_read`` when it was asked
+                for.
+            previous: The worker started for the request before this one,
+                or None.
         """
+
+        def cancelled() -> bool:
+            return read != self._overlay_read
+
+        if previous is not None:
+            previous.join()
+        if cancelled():
+            return
+        engine = self.solver_engine
+        engine.cancelled = cancelled
         try:
-            values = self.solver_engine.evaluate_moves(snapshot)
+            values = engine.evaluate_moves(snapshot)
         except Exception:  # noqa: BLE001 - the overlay is best-effort
+            return  # SearchCancelled included
+        finally:
+            engine.cancelled = None
+        if cancelled():
             return
         self.queue.put(
-            ("solver", generation, snapshot.spec, snapshot.hash, values)
+            ("solver", generation, snapshot.spec, snapshot.hash, values, read)
         )
 
     def _poll(self) -> None:
@@ -553,11 +601,12 @@ class TicTacToeGUI:
                     self.draw()
                     self.after_move()
                 elif item[0] == "solver":
-                    _, generation, spec, board_hash, values = item
-                    if (generation, spec, board_hash) == (
+                    _, generation, spec, board_hash, values, read = item
+                    if (generation, spec, board_hash, read) == (
                         self.generation,
                         self.board.spec,
                         self.board.hash,
+                        self._overlay_read,
                     ):
                         self.solver_values = values
                         self.draw()

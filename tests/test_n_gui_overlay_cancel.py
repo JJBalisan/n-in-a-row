@@ -111,8 +111,8 @@ class TestOverlayReadsTakeTurns(unittest.TestCase):
         w.show_solver.get.return_value = True
         w.draw = mock.Mock()
         # The fix's state; ignored by the code before it.
-        w._overlay_lock = threading.Lock()
         w._overlay_read = 0
+        w._overlay_thread = None
         return w
 
     def _join(self):

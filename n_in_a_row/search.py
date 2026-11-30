@@ -8,7 +8,7 @@ whether its answer was exact, so callers never have to guess.
 from __future__ import annotations
 
 import time
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 
 from n_in_a_row import game
 
@@ -79,6 +79,10 @@ class Negamax:
         time_limit: Seconds per search, or None for no limit.
         tt_size: The most transposition-table entries kept.
         nodes: Positions visited by the most recent search.
+        cancelled: Called alongside the time-limit check; once it returns
+            True the search raises SearchCancelled. None never cancels.
+            The engine holds per-search state, so it runs one search at a
+            time: set this only while no search is running.
     """
 
     def __init__(
@@ -106,6 +110,7 @@ class Negamax:
         self._tt: dict[int, tuple[int, int, float, int | None]] = {}
         self._tt_spec: tuple[int, int, int] | None = None
         self.nodes = 0
+        self.cancelled: Callable[[], bool] | None = None
         self._deadline = None
         self._root_ply = 0
         self._bias: list[float] = []
@@ -126,7 +131,12 @@ class Negamax:
             The result of the deepest iteration that completed. A pass the
             time limit cut short is discarded, unless it already proved a
             win; any other cut pass is never reported as exact.
+
+        Raises:
+            SearchCancelled: ``cancelled`` returned True. The board is left
+                as it was found and the engine stays usable.
         """
+        self._check_cancelled()
         started = time.perf_counter()
         self.nodes = 0
         self._deadline = (
@@ -210,6 +220,10 @@ class Negamax:
         Returns:
             A result per legal move, scored from the point of view of the
             side to move in ``board``.
+
+        Raises:
+            SearchCancelled: ``cancelled`` returned True; no partial
+                result is returned.
         """
         out = {}
         for m in board.legal_moves():
@@ -226,6 +240,11 @@ class Negamax:
         return out
 
     # ---- internals ------------------------------------------------------
+
+    def _check_cancelled(self) -> None:
+        cancelled = self.cancelled
+        if cancelled is not None and cancelled():
+            raise SearchCancelled()
 
     def _root(
         self, board: game.Board, depth: int
@@ -250,12 +269,13 @@ class Negamax:
         self, board: game.Board, depth: int, alpha: float, beta: float
     ) -> float:
         self.nodes += 1
-        if (
-            self._deadline is not None
-            and (self.nodes & 1023) == 0
-            and time.perf_counter() > self._deadline
-        ):
-            raise _TimeUp()
+        if (self.nodes & 1023) == 0:
+            self._check_cancelled()
+            if (
+                self._deadline is not None
+                and time.perf_counter() > self._deadline
+            ):
+                raise _TimeUp()
 
         if board.winner is not None:
             if board.winner == game.DRAW:
@@ -446,6 +466,10 @@ def _mate_from_tt(value: float, plies_from_root: int) -> float:
 
 class _TimeUp(Exception):  # noqa: N818 (private control-flow signal)
     """Unwinds a search whose time limit has passed."""
+
+
+class SearchCancelled(Exception):  # noqa: N818 (a signal, not a failure)
+    """Raised by a search whose ``Negamax.cancelled`` hook returned True."""
 
 
 def solve(board: game.Board, max_depth: int | None = None) -> SearchResult:
