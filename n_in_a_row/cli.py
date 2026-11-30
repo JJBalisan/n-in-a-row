@@ -269,13 +269,16 @@ def cmd_solve(args: argparse.Namespace) -> int:
     started = time.perf_counter()
     per_move = engine.evaluate_moves(board)
     result = engine.search(board)
-    print(
-        "{} to move: {}{}".format(
-            game.SYMBOL[board.to_move],
-            result.outcome,
-            "" if result.exact else "  (horizon-limited estimate)",
+    if board.winner in (game.X, game.O):
+        print(f"{game.SYMBOL[board.winner]} has won")
+    else:
+        print(
+            "{} to move: {}{}".format(
+                game.SYMBOL[board.to_move],
+                result.outcome,
+                "" if result.exact else "  (horizon-limited estimate)",
+            )
         )
-    )
     best = board.label(result.move) if result.move is not None else "-"
     print(
         f"  best {best}   {engine.nodes} nodes   "
