@@ -12,6 +12,40 @@ a MAJOR change breaks the public API (`game`, `search`, `agents`, `arena`,
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-30
+
+### Added
+
+- `Negamax.cancelled`, a hook checked alongside the time limit; a search
+  it cancels raises `SearchCancelled` and leaves the board as found (#35).
+- `trainer.Policy.shape`: the `(rows, cols, k)` the weights were trained
+  for. `save` writes it and `load` reads it back when present; `distil`
+  and both examples set it (#73).
+
+### Changed
+
+- `GameRecord.result_for`, and so `arena.replay`, raise `ValueError` for a
+  record without a winner, where both sides scored -1.0 (#49).
+
+### Fixed
+
+- The GUI's solver overlay runs one search at a time: a new overlay read
+  cancels the running one, which finishes before the new one touches the
+  shared engine, and a cancelled read is never drawn. Overlapping reads
+  could show wrong mate distances (#35).
+- `TicTacToeEnv`'s docstring says that `seed` seeds only `env.rng` and
+  that callers seed the opponent themselves (#67).
+- `examples/train_policy.py` seeds its opponent from `--seed`, so two runs
+  with the same seed train against the same games (#68).
+- `solve` on an already-won position prints `X has won` (or `O has won`)
+  in place of `O to move: loss in 0` (#70).
+- `PolicyAgent` refuses a board whose rows, cols or k differ from the
+  weights' recorded shape, so a 3x4 policy no longer plays on 4x3. Weights
+  without a shape, such as the tracked `examples/*.npz`, keep the
+  cell-count check (#73).
+- The README's release steps set `__version__` in `n_in_a_row/__init__.py`
+  along with `pyproject.toml`, which CI requires to match (#79).
+
 ## [1.3.0] - 2026-11-23
 
 ### Added
@@ -215,7 +249,8 @@ a MAJOR change breaks the public API (`game`, `search`, `agents`, `arena`,
   board's shape or run length changes, and stores mate scores relative to
   the stored position, so a reused entry no longer misjudges a mate.
 
-[Unreleased]: https://github.com/JJBalisan/n-in-a-row/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/JJBalisan/n-in-a-row/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/JJBalisan/n-in-a-row/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/JJBalisan/n-in-a-row/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/JJBalisan/n-in-a-row/compare/v1.1.4...v1.2.0
 [1.1.4]: https://github.com/JJBalisan/n-in-a-row/compare/v1.1.3...v1.1.4
