@@ -302,8 +302,10 @@ never in the version number.
    `[Unreleased]`.
 2. On a branch, `python3 lib/changelog.py release X.Y.Z` folds the
    fragments into a new `[X.Y.Z] - date` section and rewrites the compare
-   links; set the same version in `pyproject.toml` and run
-   `/opt/homebrew/bin/uv lock`. Open that as the release PR.
+   links; set the same version in `pyproject.toml` and as `__version__`
+   in `n_in_a_row/__init__.py` (`tests/test_n_version_dunder.py` fails CI
+   when they differ), and run `/opt/homebrew/bin/uv lock`. Open that as
+   the release PR.
 3. Merge to `main`, pull, then tag the merge commit, push the tag and
    publish the GitHub release:
 

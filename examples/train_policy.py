@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import random
 import sys
 
 import numpy as np
@@ -138,11 +139,11 @@ def train(
     entropy: float = 0.01,
 ) -> Policy:
     rng = np.random.default_rng(seed)
-    env = rl_env.TicTacToeEnv(
-        rows, cols, k, opponent=agents.load_agent(opponent_spec), seed=seed
-    )
+    opponent = agents.load_agent(opponent_spec, random.Random(seed))
+    env = rl_env.TicTacToeEnv(rows, cols, k, opponent=opponent, seed=seed)
     n_in = int(np.prod(env.observation_shape))
-    policy = Policy(n_in, hidden, env.n_actions, rng)
+    shape = (env.rows, env.cols, env.k)
+    policy = Policy(n_in, hidden, env.n_actions, rng, shape=shape)
 
     xs, ms, acts, rets = [], [], [], []
     played = won = drawn = 0
