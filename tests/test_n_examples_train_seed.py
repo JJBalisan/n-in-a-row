@@ -32,7 +32,7 @@ class TestTrainSeed(unittest.TestCase):
         _require_numpy(self)
 
     def _train(self):
-        from examples import train_policy  # noqa: PLC0415
+        from examples import train_policy
 
         with contextlib.redirect_stdout(io.StringIO()):
             return train_policy.train(
@@ -49,7 +49,7 @@ class TestTrainSeed(unittest.TestCase):
             )
 
     def test_same_seed_same_weights(self):
-        import numpy as np  # noqa: PLC0415
+        import numpy as np
 
         first = self._train()
         for _ in range(3):

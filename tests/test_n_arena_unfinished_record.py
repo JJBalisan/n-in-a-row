@@ -13,9 +13,11 @@ class TestUnfinishedRecord(unittest.TestCase):
     def test_result_for_raises_without_winner(self):
         rec = arena.GameRecord(3, 3, 3, moves=[4, 0])
         for player in (game.X, game.O):
-            with self.subTest(player=player):
-                with self.assertRaises(ValueError):
-                    rec.result_for(player)
+            with (
+                self.subTest(player=player),
+                self.assertRaises(ValueError),
+            ):
+                rec.result_for(player)
 
     def test_replay_raises_without_winner(self):
         rec = arena.GameRecord(3, 3, 3, moves=[4, 0])

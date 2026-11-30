@@ -24,7 +24,7 @@ def _require_numpy(test):
 class TestSeedDoc(unittest.TestCase):
     def setUp(self):
         _require_numpy(self)
-        from n_in_a_row import env as rl_env  # noqa: PLC0415
+        from n_in_a_row import env as rl_env
 
         self.env = rl_env
 
