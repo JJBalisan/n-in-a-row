@@ -142,40 +142,67 @@ def cmd_play(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------- match
 
 
+def _human_seat(agent: agents.Agent) -> agents.HumanAgent | None:
+    """The human agent in a seat, under any ``noisy:`` wrappers, or None."""
+    while isinstance(agent, agents.NoisyAgent):
+        agent = agent.base
+    return agent if isinstance(agent, agents.HumanAgent) else None
+
+
 def cmd_match(args: argparse.Namespace) -> int:
     """Pits two agents against each other and prints the totals.
+
+    A human seat cannot take a move back here: 'undo' says so and asks
+    again. When a human seat quits, or its input ends, the match stops
+    and the totals of the games finished so far are printed (#77).
 
     Args:
         args: Parsed ``match`` arguments.
 
     Returns:
-        0.
+        0 when every game was played, 1 when a human seat stopped the
+        match.
     """
     rows, cols, k = _shape(args)
     rng = random.Random(args.seed)
     a = agents.load_agent(args.a, random.Random(rng.getrandbits(32)))
     b = agents.load_agent(args.b, random.Random(rng.getrandbits(32)))
+    for seat in (a, b):
+        human = _human_seat(seat)
+        if human is not None:
+            human.undo_unavailable = "  undo is not available in a match"
     records: list[arena.GameRecord] | None = [] if args.out else None
 
     started = time.perf_counter()
+    so_far = [arena.MatchResult()]
 
     def progress(done: int, total: int, res: arena.MatchResult) -> None:
+        so_far[0] = res
         if args.quiet or not _color(sys.stderr):
             return
         sys.stderr.write(f"\r  {done}/{total}  score {res.score:.3f} ")
         sys.stderr.flush()
 
-    res = arena.play_match(
-        a,
-        b,
-        args.games,
-        rows=rows,
-        cols=cols,
-        k=k,
-        alternate=not args.no_alternate,
-        records=records,
-        progress=progress,
-    )
+    try:
+        res = arena.play_match(
+            a,
+            b,
+            args.games,
+            rows=rows,
+            cols=cols,
+            k=k,
+            alternate=not args.no_alternate,
+            records=records,
+            progress=progress,
+        )
+    except agents.HumanQuit as exc:
+        if not args.quiet and _color(sys.stderr):
+            sys.stderr.write("\r" + " " * 40 + "\r")
+        print(exc.code, file=sys.stderr)
+        res = so_far[0]
+        print(f"match stopped after {res.games} of {args.games} games")
+        print(res.summary(a.name, b.name))
+        return 1
     if not args.quiet and _color(sys.stderr):
         sys.stderr.write("\r" + " " * 40 + "\r")
 
@@ -467,8 +494,9 @@ def main(argv: list[str] | None = None) -> int:
         argv: Arguments without the program name; sys.argv[1:] if None.
 
     Returns:
-        The exit code: 0 on success, 2 for an invalid move or bad
-        arguments (argparse raises SystemExit itself), 130 on Ctrl-C.
+        The exit code: 0 on success, 1 when a human seat stops a match,
+        2 for an invalid move or bad arguments (argparse raises
+        SystemExit itself), 130 on Ctrl-C.
     """
     args = build_parser().parse_args(argv)
     try:

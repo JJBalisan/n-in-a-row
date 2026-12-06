@@ -238,6 +238,9 @@ class HumanAgent(Agent):
         self.prompt = prompt
         self.input_fn = input_fn
         self.output_fn = output_fn
+        # When set, 'undo' shows this and asks again instead of raising
+        # Undo: `match` has no take-back (#77).
+        self.undo_unavailable: str | None = None
 
     def select(self, board: game.Board) -> int:
         """Prompts until a readable move is entered.
@@ -249,7 +252,8 @@ class HumanAgent(Agent):
             The cell index entered. Whether it is empty is not checked.
 
         Raises:
-            Undo: When the user asks to take back a move.
+            Undo: When the user asks to take back a move, unless
+                ``undo_unavailable`` is set.
             HumanQuit: When the user quits, or input ends or is
                 interrupted.
         """
@@ -264,6 +268,9 @@ class HumanAgent(Agent):
             if cmd in ("q", "quit", "exit", "resign"):
                 raise HumanQuit("resigned")
             if cmd in ("u", "undo"):
+                if self.undo_unavailable is not None:
+                    self.output_fn(self.undo_unavailable)
+                    continue
                 raise Undo()
             if cmd in ("?", "h", "help"):
                 self.output_fn(

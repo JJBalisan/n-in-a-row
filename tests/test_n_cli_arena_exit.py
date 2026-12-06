@@ -123,17 +123,21 @@ class TestAgentExitProcess(unittest.TestCase):
                     self.assertEqual(proc.stderr, want_err)
 
 
-class TestHumanQuitStillZero(unittest.TestCase):
-    """A human seat's own quit in a match still ends with exit 0."""
+class TestHumanQuitStopsTheMatch(unittest.TestCase):
+    """A human seat's own quit in a match exits 1, not as a crash.
 
-    def test_quit_as_a_returns_zero(self):
+    Exit 0 until #77 was decided (30 Nov 2026): the match did not finish,
+    so it exits non-zero, after the partial totals.
+    """
+
+    def test_quit_as_a_returns_one(self):
         argv = ["match", "--a", "human", "--b", "random", "--games", "1"]
         code, exc, err = _run(argv, "quit\n")
         self.assertIsNone(exc, f"SystemExit escaped main: {exc!r}")
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("resigned", err)
 
-    def test_input_ends_as_b_returns_zero(self):
+    def test_input_ends_as_b_returns_one(self):
         argv = [
             "match",
             "--a",
@@ -146,7 +150,7 @@ class TestHumanQuitStillZero(unittest.TestCase):
         ]
         code, exc, err = _run(argv, "")
         self.assertIsNone(exc, f"SystemExit escaped main: {exc!r}")
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("stopped", err)
 
 

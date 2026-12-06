@@ -1,7 +1,8 @@
 """PR #78 fix round 3: a human quit is a marker HumanAgent raises itself.
 
 Only :class:`agents.HumanQuit`, raised at HumanAgent's own quit sites
-(the quit command, end of input), becomes exit 0. Any other SystemExit,
+(the quit command, end of input), becomes a clean exit: 0 in play, and
+1 in match, which it stops (#77). Any other SystemExit,
 even one raised inside a HumanAgent (a subclass's own code, or its
 ``input_fn``), exits as on v1.1.4 (cb3e87a), code and stderr alike.
 stdin is never read: every run gets an explicit stdin.
@@ -153,7 +154,7 @@ class TestHumanQuitIsClean(unittest.TestCase):
         argv = ["match", "--a", "human", "--b", "random", "--games", "1"]
         code, exc, err = _run(argv, "quit\n")
         self.assertIsNone(exc, f"SystemExit escaped main: {exc!r}")
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)  # the match did not finish (#77)
         self.assertIn("resigned", err)
 
     def test_noisy_wrapped_human_quit_in_match(self):
@@ -168,7 +169,7 @@ class TestHumanQuitIsClean(unittest.TestCase):
         ]
         code, exc, err = _run(argv, "quit\n")
         self.assertIsNone(exc, f"SystemExit escaped main: {exc!r}")
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)  # the match did not finish (#77)
         self.assertIn("resigned", err)
 
     def test_noisy_wrapped_human_quit_in_play(self):
