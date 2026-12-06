@@ -27,15 +27,31 @@ so their transcripts stay stable.
 
 import os
 import pathlib
+import shutil
 import subprocess
+import sys
 
 # The checkout: this file resolved through symlinks, then up one level. Add
 # a `.parent` per extra directory when the copy lives deeper.
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-# Absolute: launchd and cron give jobs a minimal PATH, and /usr/bin/git on
-# this Mac resolves through a full Xcode, so no install dialog hangs a job.
-GIT = '/usr/bin/git'
 TIMEOUT_SECONDS = 60
+
+
+def find_git(platform: str = sys.platform) -> str:
+    """The git to run on this platform.
+
+    Absolute on macOS and Linux: launchd and cron give jobs a minimal PATH,
+    and /usr/bin/git on the Mac resolves through a full Xcode, so no install
+    dialog hangs a job. Windows has no /usr/bin, so there it is whatever git
+    PATH finds (Git for Windows puts one there), else the bare name, which
+    fails to start and so reads as 'unknown'.
+    """
+    if platform == 'win32':
+        return shutil.which('git') or 'git'
+    return '/usr/bin/git'
+
+
+GIT = find_git()
 
 
 def repo_version() -> str:

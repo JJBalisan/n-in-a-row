@@ -3,6 +3,8 @@
 The three cases every copy of dev-toolchain's templates/version.py gets:
 REPO_VERSION pins the output, the real checkout gives a git describe
 string, and a copy outside any repository says 'unknown' instead of raising.
+Then a missing git and finding git on Windows (find_git), ported from
+dev-toolchain v2.6.2's tests/test_version.py.
 
 Stdlib only:  python3 -m unittest discover -s tests
 """
@@ -68,6 +70,19 @@ class TestRepoVersion(unittest.TestCase):
         no_git = mock.patch.object(version, "GIT", "/nonexistent/git")
         with no_pin, no_git:
             self.assertEqual(version.repo_version(), "unknown")
+
+    def test_git_is_absolute_off_windows(self):
+        self.assertEqual(version.find_git("darwin"), "/usr/bin/git")
+        self.assertEqual(version.find_git("linux"), "/usr/bin/git")
+
+    def test_git_comes_from_path_on_windows(self):
+        found = r"C:\Program Files\Git\cmd\git.exe"
+        with mock.patch.object(version.shutil, "which", lambda name: found):
+            self.assertEqual(version.find_git("win32"), found)
+
+    def test_git_missing_from_path_on_windows_is_the_bare_name(self):
+        with mock.patch.object(version.shutil, "which", lambda name: None):
+            self.assertEqual(version.find_git("win32"), "git")
 
 
 class TestVersionFlag(unittest.TestCase):
