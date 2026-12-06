@@ -28,6 +28,8 @@ python3 -m unittest discover -s tests                           # stdlib only; s
 Board shape is `--size N` for N×N, or `--rows R --cols C` for a rectangle;
 `-k K` sets how many in a row wins (default: the shorter side). `--size 3` is
 classic tic-tac-toe, `--rows 6 --cols 7 -k 4` is Connect Four without gravity.
+The window plays rows and cols of 3..15 and k from 2 up to the longer side;
+it refuses any other shape with a usage error rather than change it.
 
 ## Agents
 

@@ -34,6 +34,12 @@ from n_in_a_row import agents, game, search, version
 # for padding, a sign or leading zeros).
 _MAX_NUMBER_CHARS = 12
 
+# The shapes the window plays: rows and cols in MIN_SIDE..MAX_SIDE, and k
+# from MIN_K up to the longer side. main() refuses any other (#41).
+MIN_SIDE = 3
+MAX_SIDE = 15
+MIN_K = 2
+
 BG = "#12150F"
 GRID = "#3A4235"
 CELL = "#191D16"
@@ -181,8 +187,8 @@ class TicTacToeGUI:
         self.rows_var = tk.IntVar(value=self.board.rows)
         tk.Spinbox(
             row1,
-            from_=3,
-            to=15,
+            from_=MIN_SIDE,
+            to=MAX_SIDE,
             width=3,
             textvariable=self.rows_var,
             bg=CELL,
@@ -196,8 +202,8 @@ class TicTacToeGUI:
         self.cols_var = tk.IntVar(value=self.board.cols)
         tk.Spinbox(
             row1,
-            from_=3,
-            to=15,
+            from_=MIN_SIDE,
+            to=MAX_SIDE,
             width=3,
             textvariable=self.cols_var,
             bg=CELL,
@@ -211,8 +217,8 @@ class TicTacToeGUI:
         self.k_var = tk.IntVar(value=self.board.k)
         tk.Spinbox(
             row1,
-            from_=3,
-            to=15,
+            from_=MIN_K,
+            to=MAX_SIDE,
             width=3,
             textvariable=self.k_var,
             bg=CELL,
@@ -395,9 +401,9 @@ class TicTacToeGUI:
         Raises:
             tk.TclError: A spinbox does not hold a whole number.
         """
-        rows = max(3, min(15, self._whole(self.rows_var)))
-        cols = max(3, min(15, self._whole(self.cols_var)))
-        k = max(2, min(max(rows, cols), self._whole(self.k_var)))
+        rows = max(MIN_SIDE, min(MAX_SIDE, self._whole(self.rows_var)))
+        cols = max(MIN_SIDE, min(MAX_SIDE, self._whole(self.cols_var)))
+        k = max(MIN_K, min(max(rows, cols), self._whole(self.k_var)))
         return rows, cols, k
 
     def _whole(self, var: tk.IntVar) -> int:
@@ -777,6 +783,11 @@ def main(argv: list[str] | None = None) -> int:
 
     Returns:
         0.
+
+    Raises:
+        SystemExit: 2, with a usage error, for a board shape the window
+            would not play as given (rows or cols outside 3..15, or k
+            outside 2..max(rows, cols)).
     """
     p = argparse.ArgumentParser(
         prog="n-in-a-row-gui", description="Play n-in-a-row in a window."
@@ -806,6 +817,17 @@ def main(argv: list[str] | None = None) -> int:
     rows = args.rows if args.rows is not None else args.size
     cols = args.cols if args.cols is not None else rows
     k = args.k if args.k is not None else min(rows, cols)
+    # Refuse a shape the window would not play as given: its controls
+    # clamp rows and cols to 3..15 and k to 2..max(rows, cols) (#41).
+    if not (
+        MIN_SIDE <= rows <= MAX_SIDE
+        and MIN_SIDE <= cols <= MAX_SIDE
+        and MIN_K <= k <= max(rows, cols)
+    ):
+        p.error(
+            f"cannot play a {rows}x{cols} board with k={k}: rows and cols "
+            f"must be {MIN_SIDE}..{MAX_SIDE}, and k {MIN_K}..max(rows, cols)"
+        )
 
     root = tk.Tk()
     TicTacToeGUI(
