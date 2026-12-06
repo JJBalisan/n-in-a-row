@@ -297,6 +297,21 @@ BUILTINS = {"random", "greedy", "perfect", "human"}
 ZOO_HEADS = ("saboteur", "stealth", "sandbag", "locked")
 
 
+class SpecAttributeError(AttributeError, ValueError):
+    """A ``module:attribute`` spec whose module has no such attribute.
+
+    Also a ValueError, so callers that report a bad spec as a usage error
+    (the CLI's ``error: ...`` and exit 2, #71) treat it like the others.
+    """
+
+
+class SpecTypeError(TypeError, ValueError):
+    """A ``module:attribute`` spec whose attribute does not yield an agent.
+
+    Also a ValueError; see :class:`SpecAttributeError`.
+    """
+
+
 def load_agent(
     spec: str,
     rng: random.Random | None = None,
@@ -350,8 +365,8 @@ def load_agent(
             is missing a field, or the spec is unknown and has no
             attribute part.
         ImportError: If the module cannot be imported.
-        AttributeError: If the module has no such attribute.
-        TypeError: If the attribute does not yield an agent.
+        SpecAttributeError: If the module has no such attribute.
+        SpecTypeError: If the attribute does not yield an agent.
     """
     rng = rng or random.Random()
     spec = spec.strip()
@@ -513,8 +528,8 @@ def _load_attribute(
     Raises:
         ValueError: If there is no attribute part.
         ImportError: If the module cannot be imported.
-        AttributeError: If the module has no such attribute.
-        TypeError: If the attribute does not yield an agent.
+        SpecAttributeError: If the module has no such attribute.
+        SpecTypeError: If the attribute does not yield an agent.
     """
     if not tail:
         raise ValueError(
@@ -524,7 +539,10 @@ def _load_attribute(
             )
         )
     module = importlib.import_module(head)
-    obj = getattr(module, tail)
+    try:
+        obj = getattr(module, tail)
+    except AttributeError as exc:
+        raise SpecAttributeError(f"agent spec {spec!r}: {exc}") from exc
     if isinstance(obj, Agent):
         return obj
     if _is_agent_class(obj):
@@ -537,7 +555,7 @@ def _load_attribute(
             return made
         if callable(made):
             return FunctionAgent(made, name=spec)
-    raise TypeError(f"{spec} did not yield an Agent")
+    raise SpecTypeError(f"agent spec {spec!r} did not yield an Agent")
 
 
 def _is_agent_class(obj: object) -> bool:

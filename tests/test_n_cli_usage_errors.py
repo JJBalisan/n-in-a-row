@@ -67,6 +67,18 @@ class TestUsageErrors(unittest.TestCase):
             "no_such_module_xyz",
         )
 
+    def test_missing_agent_attribute(self):
+        self._assert_usage_error(
+            ["match", "--a", "n_in_a_row.agents:Nope", "--b", "random"],
+            "has no attribute 'Nope'",
+        )
+
+    def test_attribute_that_is_not_an_agent(self):
+        self._assert_usage_error(
+            ["match", "--a", "math:pi", "--b", "random", "--games", "1"],
+            "did not yield an Agent",
+        )
+
     def test_weights_for_another_board_in_match(self):
         try:
             import numpy as np  # noqa: F401
