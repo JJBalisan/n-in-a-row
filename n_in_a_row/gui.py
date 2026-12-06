@@ -355,8 +355,9 @@ class TicTacToeGUI:
                 return
         # A worker still thinking about the old game cannot be stopped, so
         # its move must not land on this one. Bump before changing the
-        # board: Tk timers, _poll among them, keep firing under the modal
-        # error dialog below.
+        # board. The error dialogs above come before the bump: a Tk timer
+        # (_poll among them) firing under one still belongs to the old
+        # game, which they keep.
         self.generation += 1
         self.thinking = False
         self.why = ""

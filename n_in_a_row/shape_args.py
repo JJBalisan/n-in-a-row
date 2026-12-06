@@ -1,9 +1,10 @@
 """The board-shape options every command line shares (#58).
 
 ``--size N`` for N x N, ``--rows``/``--cols`` for a rectangle (they beat
-``--size``; an unset one follows the other), and ``-k`` (default: the
-shorter side). The shape is resolved and checked by
-:func:`n_in_a_row.game.resolve_shape`, so 0 is an error everywhere.
+``--size``; unset rows fall back to ``--size``, and unset cols follow
+rows), and ``-k`` (default: the shorter side). The shape is resolved and
+checked by :func:`n_in_a_row.game.resolve_shape`, so 0 is an error
+everywhere.
 """
 
 from __future__ import annotations
@@ -41,8 +42,9 @@ def requested(args: argparse.Namespace) -> tuple[int, int, int | None]:
         args: Parsed options from a parser given :func:`add_args`.
 
     Returns:
-        (rows, cols, k): --rows/--cols beat --size, an unset one follows
-        the other, and k is None unless -k was given.
+        (rows, cols, k): --rows/--cols beat --size; unset rows fall back
+        to --size and unset cols follow rows; k is None unless -k was
+        given.
     """
     rows = args.rows if args.rows is not None else args.size
     cols = args.cols if args.cols is not None else rows
