@@ -814,7 +814,8 @@ def main(argv: list[str] | None = None) -> int:
         "--opponent",
         default="perfect",
         help="agent spec: random, greedy, perfect, negamax:D, time:S, "
-        "noisy:P:AGENT, human, or module:attribute",
+        "noisy:P:AGENT, human, a zoo spec (saboteur:RATE and others), "
+        "or module:attribute",
     )
     p.add_argument("--side", default="X", choices=["X", "O", "x", "o"])
     p.add_argument(

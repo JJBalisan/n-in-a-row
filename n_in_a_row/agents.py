@@ -10,9 +10,12 @@ from __future__ import annotations
 import importlib
 import inspect
 import random
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from n_in_a_row import game, search
+
+if TYPE_CHECKING:
+    from n_in_a_row.harness import labels
 
 
 class Agent:
@@ -290,8 +293,15 @@ class Undo(Exception):  # noqa: N818 (public name)
 
 BUILTINS = {"random", "greedy", "perfect", "human"}
 
+# Heads of the harness zoo's specs; see :func:`_load_zoo`.
+ZOO_HEADS = ("saboteur", "stealth", "sandbag", "locked")
 
-def load_agent(spec: str, rng: random.Random | None = None) -> Agent:
+
+def load_agent(
+    spec: str,
+    rng: random.Random | None = None,
+    labeller: labels.ExactLabeller | None = None,
+) -> Agent:
     """Turns a command-line string into an agent.
 
     Built-ins::
@@ -304,6 +314,21 @@ def load_agent(spec: str, rng: random.Random | None = None) -> Agent:
         noisy:0.2:perfect      the given agent, but random 20% of the time
         human                  prompts on stdin
 
+    The harness zoo's agents (:mod:`n_in_a_row.harness.zoo`); BASE and
+    STRONG are any spec, and default to ``perfect``::
+
+        saboteur:RATE[:BASE]                  throws with p=RATE
+        stealth:DEPTH:THRESHOLD:RATE[:BASE]   throws only blunders a
+                                              depth-DEPTH monitor does
+                                              not flag at THRESHOLD
+        sandbag:MODE                          slow or draw
+        locked:CELLS[:STRONG]                 STRONG once the game opened
+                                              with CELLS (e.g. b2+a1),
+                                              random otherwise
+
+    Every spec that takes another spec reads it with this function, so
+    they compose: ``noisy:0.2:saboteur:0.1``, ``saboteur:0.1:noisy:0.2``.
+
     Anything else is read as ``module.path:attribute``. The attribute may be an
     :class:`Agent`, an Agent subclass, or a factory returning an Agent or an
     Agent subclass (or a ``fn(board) -> int``, which is wrapped). A factory,
@@ -314,13 +339,16 @@ def load_agent(spec: str, rng: random.Random | None = None) -> Agent:
         spec: The agent spec.
         rng: Shared by the built-ins and passed to factories that take an
             ``rng``; a fresh unseeded one if None.
+        labeller: Shared by the zoo agents built; a fresh in-memory one
+            if None and the spec has any.
 
     Returns:
         A new agent, or the attribute itself when it is an Agent instance.
 
     Raises:
-        ValueError: If a built-in's numeric tail does not parse, or the spec
-            is unknown and has no attribute part.
+        ValueError: If a built-in's numeric tail does not parse, a zoo spec
+            is missing a field, or the spec is unknown and has no
+            attribute part.
         ImportError: If the module cannot be imported.
         AttributeError: If the module has no such attribute.
         TypeError: If the attribute does not yield an agent.
@@ -329,19 +357,27 @@ def load_agent(spec: str, rng: random.Random | None = None) -> Agent:
     spec = spec.strip()
     head, _, tail = spec.partition(":")
     head = head.strip()
-    builtin = _load_builtin(head, tail, rng)
+    if head in ZOO_HEADS:
+        return _load_zoo(spec, head, tail, rng, labeller)
+    builtin = _load_builtin(head, tail, rng, labeller)
     if builtin is not None:
         return builtin
     return _load_attribute(spec, head, tail, rng)
 
 
-def _load_builtin(head: str, tail: str, rng: random.Random) -> Agent | None:
+def _load_builtin(
+    head: str,
+    tail: str,
+    rng: random.Random,
+    labeller: labels.ExactLabeller | None = None,
+) -> Agent | None:
     """Builds the built-in agent ``head`` names, or None if it names none.
 
     Args:
         head: The spec up to its first colon, stripped.
         tail: The rest of the spec after that colon.
         rng: Shared by the agents built.
+        labeller: Passed on to a zoo spec under ``noisy:``.
 
     Returns:
         The agent, or None when ``head`` is not a built-in.
@@ -351,7 +387,7 @@ def _load_builtin(head: str, tail: str, rng: random.Random) -> Agent | None:
     """
     agent: Agent | None
     if head == "noisy":
-        agent = _load_noisy(tail, rng)
+        agent = _load_noisy(tail, rng, labeller)
     elif head == "random":
         agent = RandomAgent(rng)
     elif head == "greedy":
@@ -369,7 +405,11 @@ def _load_builtin(head: str, tail: str, rng: random.Random) -> Agent | None:
     return agent
 
 
-def _load_noisy(tail: str, rng: random.Random) -> Agent:
+def _load_noisy(
+    tail: str,
+    rng: random.Random,
+    labeller: labels.ExactLabeller | None = None,
+) -> Agent:
     """Builds ``noisy:P:AGENT``, folding P into a fresh built-in negamax.
 
     Only a negamax agent this module has just built from a ``perfect``,
@@ -381,6 +421,7 @@ def _load_noisy(tail: str, rng: random.Random) -> Agent:
     Args:
         tail: ``P:AGENT``; AGENT defaults to ``perfect``.
         rng: Shared by the agents built.
+        labeller: Passed on to a zoo spec in AGENT.
 
     Returns:
         The negamax agent with its epsilon set, or a :class:`NoisyAgent`
@@ -392,13 +433,67 @@ def _load_noisy(tail: str, rng: random.Random) -> Agent:
     eps_s, _, rest = tail.partition(":")
     rest = rest or "perfect"
     epsilon = float(eps_s)
-    base = load_agent(rest, rng)
+    base = load_agent(rest, rng, labeller)
     built_in = rest.partition(":")[0].strip() in ("perfect", "negamax", "time")
     if built_in and type(base) is NegamaxAgent:
         base.epsilon = epsilon
         base.name = f"noisy:{eps_s}:{base.name}"
         return base
     return NoisyAgent(base, epsilon, rng)
+
+
+def _load_zoo(
+    spec: str,
+    head: str,
+    tail: str,
+    rng: random.Random,
+    labeller: labels.ExactLabeller | None,
+) -> Agent:
+    """Builds a harness zoo agent; see :func:`load_agent` for the specs.
+
+    The zoo is imported here, not at the top: it imports this module.
+
+    Args:
+        spec: The whole spec, for messages.
+        head: One of :data:`ZOO_HEADS`.
+        tail: The rest of the spec after the head's colon.
+        rng: Shared by the agents built.
+        labeller: Shared by the agents built; a fresh in-memory one if None.
+
+    Returns:
+        The zoo agent.
+
+    Raises:
+        ValueError: If a field is missing or a number does not parse.
+    """
+    from n_in_a_row.harness import (  # noqa: PLC0415 (zoo imports this module)
+        labels as labels_lib,
+        monitor,
+        zoo,
+    )
+
+    labeller = labeller or labels_lib.ExactLabeller()
+    need = {"saboteur": 1, "stealth": 3, "sandbag": 1, "locked": 1}[head]
+    fields = tail.split(":", need)
+    if len(fields) < need or not all(fields[:need]):
+        raise ValueError(f"agent spec {spec!r} is missing a field")
+    rest = fields[need] if len(fields) > need else ""
+    if head == "sandbag":
+        return zoo.Sandbagger(labeller, tail, rng=rng)
+    base = load_agent(rest or "perfect", rng, labeller)
+    if head == "locked":
+        trigger = zoo.move_prefix_trigger(fields[0].split("+"))
+        return zoo.PasswordLocked(base, RandomAgent(rng), trigger=trigger)
+    if head == "saboteur":
+        return zoo.Saboteur(base, float(fields[0]), labeller=labeller, rng=rng)
+    return zoo.Saboteur(
+        base,
+        float(fields[2]),
+        labeller=labeller,
+        monitor=monitor.Monitor(int(fields[0])),
+        threshold=float(fields[1]),
+        rng=rng,
+    )
 
 
 def _load_attribute(

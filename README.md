@@ -202,9 +202,11 @@ position with 14 empty cells), hence the cache. A labeller reuses one
 engine across positions; every tic-tac-toe label is checked against
 brute-force minimax, mate distance included.
 
-Zoo agents have specs of their own, read by `zoo.load` (anything else goes
-to `load_agent`), and factories (each takes an optional `rng`)
-that work as `module:factory` specs anywhere:
+Zoo agents have specs of their own, which `load_agent` reads like any
+other, so they work anywhere a spec does (CLI, GUI, `zoo.load`) and compose
+with `noisy:` in either order (`noisy:0.2:saboteur:0.1`,
+`saboteur:0.1:noisy:0.2`). There are also factories (each takes an
+optional `rng`) that work as `module:factory` specs:
 
 | spec | plays |
 |---|---|
