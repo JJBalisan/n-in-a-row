@@ -80,6 +80,22 @@ class TestUndo(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("undo is not available in a match", out)
 
+    def test_zoo_wrapped_human_undo_then_quit(self):
+        # A human behind a zoo agent still gets the match's undo message,
+        # not main()'s "undo only works in play"; q then stops the match.
+        for spec in (
+            "saboteur:0.1:human",
+            "stealth:1:0.5:0.1:human",
+            "noisy:0:saboteur:0.1:human",
+        ):
+            with self.subTest(spec=spec):
+                argv = _match(spec, "random", 1, "--seed", "1")
+                code, out, err = _run(argv, "u\nq\n")
+                self.assertEqual(code, 1, err)
+                self.assertNotIn("undo only works in play", err)
+                self.assertIn("undo is not available in a match", out)
+                self.assertIn("stopped after 0 of 1 games", out)
+
 
 if __name__ == "__main__":
     unittest.main()

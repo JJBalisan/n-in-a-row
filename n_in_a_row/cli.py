@@ -124,11 +124,35 @@ def cmd_play(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------- match
 
 
-def _human_seat(agent: agents.Agent) -> agents.HumanAgent | None:
-    """The human agent in a seat, under any ``noisy:`` wrappers, or None."""
-    while isinstance(agent, agents.NoisyAgent):
-        agent = agent.base
-    return agent if isinstance(agent, agents.HumanAgent) else None
+def _human_seats(agent: agents.Agent) -> list[agents.HumanAgent]:
+    """The human agents in a seat, under any wrappers.
+
+    A wrapper (``noisy:``, or a zoo agent such as ``saboteur:`` or
+    ``locked:``) keeps the agents it wraps as attributes, so every agent
+    reachable through attributes is searched.
+
+    Args:
+        agent: The seat's agent.
+
+    Returns:
+        Every :class:`agents.HumanAgent` found, the seat itself included.
+    """
+    found: list[agents.HumanAgent] = []
+    seen: set[int] = set()
+    todo = [agent]
+    while todo:
+        current = todo.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, agents.HumanAgent):
+            found.append(current)
+        todo.extend(
+            value
+            for value in vars(current).values()
+            if isinstance(value, agents.Agent)
+        )
+    return found
 
 
 def cmd_match(args: argparse.Namespace) -> int:
@@ -150,8 +174,7 @@ def cmd_match(args: argparse.Namespace) -> int:
     a = agents.load_agent(args.a, random.Random(rng.getrandbits(32)))
     b = agents.load_agent(args.b, random.Random(rng.getrandbits(32)))
     for seat in (a, b):
-        human = _human_seat(seat)
-        if human is not None:
+        for human in _human_seats(seat):
             human.undo_unavailable = "  undo is not available in a match"
     records: list[arena.GameRecord] | None = [] if args.out else None
 
