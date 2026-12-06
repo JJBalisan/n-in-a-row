@@ -267,16 +267,14 @@ class TestBadInput(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertTrue(stderr.startswith("error: "), stderr)
 
-    @unittest.expectedFailure
     def test_unknown_agent_spec_exits_2(self):
-        """KNOWN-FAIL: audit P2 'CLI error handling for bad agent specs'."""
+        """Audit P2 'CLI error handling for bad agent specs' (fixed in #71)."""
         self._assert_clean_exit_2(
             ["match", "--a", "nonsense", "--b", "random", "--games", "1"]
         )
 
-    @unittest.expectedFailure
     def test_missing_agent_module_exits_2(self):
-        """KNOWN-FAIL: audit P2 'CLI error handling for bad agent specs'."""
+        """Audit P2 'CLI error handling for bad agent specs' (fixed in #71)."""
         self._assert_clean_exit_2(
             [
                 "match",
@@ -289,18 +287,16 @@ class TestBadInput(unittest.TestCase):
             ]
         )
 
-    @unittest.expectedFailure
     def test_malformed_numeric_tail_exits_2(self):
-        """KNOWN-FAIL: audit P2 '... and malformed numeric tails'."""
+        """Audit P2 '... and malformed numeric tails' (fixed in #71)."""
         self._assert_clean_exit_2(
             ["match", "--a", "negamax:x", "--b", "random", "--games", "1"]
         )
 
-    @unittest.expectedFailure
     def test_impossible_k_exits_2(self):
-        """KNOWN-FAIL (new, not in the audit): Board's ValueError escapes.
+        """Board's ValueError (new, not in the audit; fixed in #71).
 
-        main() catches only InvalidMove, so 'solve --size 3 -k 5' dies with a
+        main() caught only InvalidMove, so 'solve --size 3 -k 5' died with a
         ValueError traceback instead of 'error: ...' and exit code 2.
         """
         self._assert_clean_exit_2(["solve", "--size", "3", "-k", "5"])

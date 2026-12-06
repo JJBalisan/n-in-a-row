@@ -290,9 +290,10 @@ def cmd_solve(args: argparse.Namespace) -> int:
     board = game.Board(rows, cols, k)
     for token in args.moves:
         board.push(board.parse_move(token))
+    # Before any output: a bad --depth is a usage error, not a half run.
+    engine = search.Negamax(max_depth=args.depth, time_limit=args.time)
     print(board.render(color=_color()))
     print()
-    engine = search.Negamax(max_depth=args.depth, time_limit=args.time)
     started = time.perf_counter()
     per_move = engine.evaluate_moves(board)
     result = engine.search(board)
@@ -495,13 +496,20 @@ def main(argv: list[str] | None = None) -> int:
 
     Returns:
         The exit code: 0 on success, 1 when a human seat stops a match,
-        2 for an invalid move or bad arguments (argparse raises
-        SystemExit itself), 130 on Ctrl-C.
+        2 for an invalid move, bad arguments (argparse raises SystemExit
+        itself), a bad depth or agent spec, or an agent that cannot play
+        the board, 130 on Ctrl-C.
     """
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
     except game.InvalidMove as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except (ValueError, ImportError) as exc:
+        # A bad depth or agent spec, a board the agent cannot play, or a
+        # spec's module that will not import: one line, not a traceback
+        # (#71).
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except agents.Undo:
