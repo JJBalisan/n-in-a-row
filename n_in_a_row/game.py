@@ -134,6 +134,41 @@ def col_index(s: str) -> int:
     return n - 1
 
 
+def resolve_shape(
+    rows: int = 3, cols: int | None = None, k: int | None = None
+) -> tuple[int, int, int]:
+    """Resolves and checks a board shape: the one board-shape rule (#58).
+
+    Every entry point (Board, the environments, the trainer, the CLI, the
+    GUI and the examples) resolves its shape here, so 0 means 0 (an
+    error), never "the default".
+
+    Args:
+        rows: Board height.
+        cols: Board width; defaults to ``rows``.
+        k: Stones in a row needed to win; defaults to the shorter side.
+
+    Returns:
+        The (rows, cols, k) tuple.
+
+    Raises:
+        ValueError: If the board is empty, k is below 1, or k is longer
+            than the longest side.
+    """
+    cols = rows if cols is None else cols
+    k = min(rows, cols) if k is None else k
+    if rows < 1 or cols < 1:
+        raise ValueError("board must have at least one row and column")
+    if k < 1:
+        raise ValueError("k must be at least 1")
+    if k > max(rows, cols):
+        raise ValueError(
+            f"k={k} cannot fit on a {rows}x{cols} board "
+            f"(max run length is {max(rows, cols)})"
+        )
+    return rows, cols, k
+
+
 class Board:
     """A mutable position with an undo stack.
 
@@ -181,17 +216,7 @@ class Board:
             ValueError: If the board is empty, k is below 1, or k is longer
                 than the longest side.
         """
-        cols = rows if cols is None else cols
-        k = min(rows, cols) if k is None else k
-        if rows < 1 or cols < 1:
-            raise ValueError("board must have at least one row and column")
-        if k < 1:
-            raise ValueError("k must be at least 1")
-        if k > max(rows, cols):
-            raise ValueError(
-                f"k={k} cannot fit on a {rows}x{cols} board "
-                f"(max run length is {max(rows, cols)})"
-            )
+        rows, cols, k = resolve_shape(rows, cols, k)
         self.rows = rows
         self.cols = cols
         self.k = k

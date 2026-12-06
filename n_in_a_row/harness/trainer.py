@@ -372,9 +372,12 @@ def distil(
 
     Returns:
         The trained network.
+
+    Raises:
+        ValueError: If the shape is not a board (0 included); see
+            ``game.resolve_shape``.
     """
-    cols = cols or rows
-    k = k or min(rows, cols)
+    rows, cols, k = game.resolve_shape(rows, cols, k)
     positions = collect_positions(rows, cols, k, walks, seed)
     X, M, P, _ = dataset(  # noqa: N806 (matrix notation)
         positions, target_fn or solver_targets(depth), augment, log

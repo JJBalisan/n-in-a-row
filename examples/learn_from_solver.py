@@ -29,7 +29,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from examples import train_policy
-from n_in_a_row import agents, arena, game
+from n_in_a_row import agents, arena, game, shape_args
 from n_in_a_row.harness import trainer
 
 WEIGHTS = os.path.join(
@@ -80,10 +80,7 @@ def agent() -> train_policy.PolicyAgent:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--size", type=int, default=3)
-    p.add_argument("--rows", type=int, default=None)
-    p.add_argument("--cols", type=int, default=None)
-    p.add_argument("-k", "--k", type=int, default=None)
+    shape_args.add_args(p)
     p.add_argument(
         "--walks",
         type=int,
@@ -105,9 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--eval-games", type=int, default=200)
     args = p.parse_args(argv)
 
-    rows = args.rows or args.size
-    cols = args.cols or rows
-    k = args.k or min(rows, cols)
+    rows, cols, k = shape_args.parse(p, args)
 
     print(
         f"gathering positions from {args.walks} random games on "

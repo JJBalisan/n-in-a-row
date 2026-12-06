@@ -154,6 +154,9 @@ honestly weak (it beats `random` comfortably and stalls around 0.25 against
 search is simply not a strong method here. Included because it shows the
 `reset`/`step`/mask/augment loop in about 80 lines.
 
+Both examples take the CLI's board options (`--size`, `--rows`, `--cols`,
+`-k`), resolved by the same rule: 0 for any of them is an error.
+
 ```bash
 python3 examples/learn_from_solver.py --size 3
 python3 -m n_in_a_row match --a examples.learn_from_solver:agent --b perfect --games 100

@@ -18,40 +18,22 @@ import time
 from collections.abc import Iterable
 from typing import TextIO
 
-from n_in_a_row import agents, arena, game, search, version
+from n_in_a_row import agents, arena, game, search, shape_args, version
 
 
 def _shape_args(p: argparse.ArgumentParser) -> None:
     """Adds --size, --rows, --cols, -k and --seed to a subcommand."""
-    p.add_argument(
-        "--size",
-        type=int,
-        default=3,
-        metavar="N",
-        help="board is N x N unless --rows/--cols are given (default 3)",
-    )
-    p.add_argument("--rows", type=int, default=None)
-    p.add_argument("--cols", type=int, default=None)
-    p.add_argument(
-        "-k",
-        "--k",
-        type=int,
-        default=None,
-        metavar="K",
-        help="stones in a row needed to win (default: the shorter side)",
-    )
+    shape_args.add_args(p)
     p.add_argument("--seed", type=int, default=None)
 
 
-def _shape(args: argparse.Namespace) -> tuple:
-    """Resolves (rows, cols, k): --rows/--cols beat --size; k may be None."""
-    rows = args.rows if args.rows is not None else args.size
-    cols = (
-        args.cols
-        if args.cols is not None
-        else (args.rows if args.rows is not None else args.size)
-    )
-    return rows, cols, args.k
+def _shape(args: argparse.Namespace) -> tuple[int, int, int | None]:
+    """The (rows, cols, k) asked for; k may be None (Board's default).
+
+    Board resolves and checks it with game.resolve_shape, as every entry
+    point does; a bad shape raises ValueError there (exit 2).
+    """
+    return shape_args.requested(args)
 
 
 def _color(stream: TextIO = sys.stdout) -> bool:

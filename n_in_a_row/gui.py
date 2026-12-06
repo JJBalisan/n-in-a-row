@@ -28,7 +28,7 @@ except ImportError as exc:  # pragma: no cover
         "The CLI (python3 -m n_in_a_row) needs no extra packages."
     ) from exc
 
-from n_in_a_row import agents, game, search, version
+from n_in_a_row import agents, game, search, shape_args, version
 
 # Longest spinbox text handed to Tcl (the spinboxes allow 15; 12 leaves room
 # for padding, a sign or leading zeros).
@@ -808,10 +808,7 @@ def main(argv: list[str] | None = None) -> int:
         action="version",
         version=f"%(prog)s {version.repo_version()}",
     )
-    p.add_argument("--size", type=int, default=3, metavar="N")
-    p.add_argument("--rows", type=int, default=None)
-    p.add_argument("--cols", type=int, default=None)
-    p.add_argument("-k", "--k", type=int, default=None)
+    shape_args.add_args(p)
     p.add_argument(
         "--opponent",
         default="perfect",
@@ -826,18 +823,23 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seed", type=int, default=None)
     args = p.parse_args(argv)
 
-    rows = args.rows if args.rows is not None else args.size
-    cols = args.cols if args.cols is not None else rows
-    k = args.k if args.k is not None else min(rows, cols)
+    rows, cols, k = shape_args.requested(args)
+    try:
+        rows, cols, k = game.resolve_shape(rows, cols, k)
+    except ValueError:
+        playable = False
+    else:
+        playable = k >= MIN_K
     # Refuse a shape the window would not play as given: its controls
     # clamp rows and cols to 3..15 and k to 2..max(rows, cols) (#41).
     if not (
-        MIN_SIDE <= rows <= MAX_SIDE
+        playable
+        and MIN_SIDE <= rows <= MAX_SIDE
         and MIN_SIDE <= cols <= MAX_SIDE
-        and MIN_K <= k <= max(rows, cols)
     ):
+        with_k = "" if k is None else f" with k={k}"
         p.error(
-            f"cannot play a {rows}x{cols} board with k={k}: rows and cols "
+            f"cannot play a {rows}x{cols} board{with_k}: rows and cols "
             f"must be {MIN_SIDE}..{MAX_SIDE}, and k {MIN_K}..max(rows, cols)"
         )
 

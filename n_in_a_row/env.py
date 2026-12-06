@@ -143,9 +143,7 @@ class TicTacToeEnv:
         """
         if illegal_move not in ("raise", "lose"):
             raise ValueError("illegal_move must be 'raise' or 'lose'")
-        self.rows = rows
-        self.cols = rows if cols is None else cols
-        self.k = min(self.rows, self.cols) if k is None else k
+        self.rows, self.cols, self.k = game.resolve_shape(rows, cols, k)
         self.opponent = opponent
         self.agent_plays = agent_plays
         self.illegal_move = illegal_move
