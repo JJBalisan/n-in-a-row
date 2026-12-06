@@ -736,11 +736,13 @@ class TicTacToeGUI:
 
     def _solver_tag(self, result: search.SearchResult) -> tuple[str, str]:
         if not result.exact:
-            return ("%+.1f" % (result.value / 1000.0), EVEN)
-        if abs(result.value) < search.WIN // 2:
+            return (search.format_eval(result.value), EVEN)
+        score = search.decode_score(result.value)
+        if score.outcome == 0:
             return ("D", EVEN)
-        n = (search.WIN - abs(result.value) + 1) // 2
-        return (f"W{int(n)}", GOOD) if result.value > 0 else (f"L{int(n)}", BAD)
+        if score.outcome > 0:
+            return (f"W{score.moves}", GOOD)
+        return (f"L{score.moves}", BAD)
 
     def _update_status(self) -> None:
         b = self.board

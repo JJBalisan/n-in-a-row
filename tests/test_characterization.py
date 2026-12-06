@@ -307,7 +307,8 @@ class TestGuiHelpers(unittest.TestCase):
             ((0.0, True), ('D', self.gui.EVEN)),
             ((win - 1, True), ('W1', self.gui.GOOD)),
             ((-(win - 4), True), ('L2', self.gui.BAD)),
-            ((1234.0, False), ('+1.2', self.gui.EVEN)),
+            # solve's format since #59 (decided 30 Nov 2026); was '+1.2'.
+            ((1234.0, False), ('+12.34', self.gui.EVEN)),
         ]
         for (value, exact), want in cases:
             result = search.SearchResult(0, value, 1, 1, exact, 0.0)
