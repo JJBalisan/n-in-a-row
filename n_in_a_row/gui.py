@@ -151,6 +151,12 @@ class TicTacToeGUI:
         )
 
         self.new_game()
+        if self.opp_var.get().strip() != "human" and self.agent is None:
+            # The command line's opponent failed to load (new_game showed
+            # why) and there is no previous game to keep (#64): start one
+            # against "perfect", as before. Unchanged pending a decision.
+            self.opp_var.set("perfect")
+            self.new_game()
         self.root.after(60, self._poll)
 
     # ---- widgets --------------------------------------------------------
@@ -334,6 +340,19 @@ class TicTacToeGUI:
                     "Rows, cols and in a row must be whole numbers.",
                 )
                 return
+            # Load the opponent before touching the current game too: a spec
+            # that fails to load leaves the previous game and opponent as
+            # they were, after the dialog (#64).
+            spec = self.opp_var.get().strip() or "perfect"
+            try:
+                agent = (
+                    None
+                    if spec == "human"
+                    else agents.load_agent(spec, self.rng)
+                )
+            except Exception as exc:  # noqa: BLE001 - shown in a dialog
+                messagebox.showerror("Cannot load opponent", str(exc))
+                return
         # A worker still thinking about the old game cannot be stopped, so
         # its move must not land on this one. Bump before changing the
         # board: Tk timers, _poll among them, keep firing under the modal
@@ -347,19 +366,9 @@ class TicTacToeGUI:
             self.cols_var.set(cols)
             self.k_var.set(k)
             self.board = game.Board(rows, cols, k)
-            self.opponent_spec = self.opp_var.get().strip() or "perfect"
+            self.opponent_spec = spec
             self.human_side = game.X if self.side_var.get() == "X" else game.O
-            try:
-                self.agent = (
-                    None
-                    if self.opponent_spec == "human"
-                    else agents.load_agent(self.opponent_spec, self.rng)
-                )
-            except Exception as exc:  # noqa: BLE001 - shown in a dialog
-                messagebox.showerror("Cannot load opponent", str(exc))
-                self.opponent_spec = "perfect"
-                self.opp_var.set("perfect")
-                self.agent = agents.load_agent("perfect", self.rng)
+            self.agent = agent
             self.agent_lock = self._lock_for(self.agent)
         self.solver_values = {}
         self.draw()

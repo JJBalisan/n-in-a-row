@@ -522,9 +522,12 @@ class TestGuiEngineMoves(unittest.TestCase):
         self.assertEqual(window.board.cells[4], game.X)
         self.assertEqual(window.board.ply, 1)
 
-    def test_bad_opponent_dialog_drops_the_old_move(self):
-        stale, fresh = _ScriptedAgent([0]), _ScriptedAgent([4])
-        self.load.side_effect = [stale, ValueError('no such agent'), fresh]
+    def test_bad_opponent_dialog_keeps_the_old_game(self):
+        # #64 (decided 30 Nov 2026): a spec that fails to load leaves the
+        # previous game and opponent alone, so the old game's move lands;
+        # until then the window fell back to "perfect" and dropped it.
+        old = _ScriptedAgent([0])
+        self.load.side_effect = [old, ValueError('no such agent')]
         under_dialog = []
 
         def showerror(title, message):
@@ -538,10 +541,11 @@ class TestGuiEngineMoves(unittest.TestCase):
             window = self._window(3)
             window.opp_var.set('nonsense')
             window.new_game()
-        self.assertEqual(under_dialog, [0])
+        self.assertEqual(under_dialog, [1])
         self._finish_workers(window)
-        self.assertEqual(window.board.cells[0], game.EMPTY)
-        self.assertEqual(window.board.cells[4], game.X)
+        self.assertEqual(self.load.call_count, 2)
+        self.assertIs(window.agent, old)
+        self.assertEqual(window.board.cells[0], game.X)
         self.assertEqual(window.board.ply, 1)
 
     def test_invalid_size_mid_think_leaves_the_game_alone(self):
