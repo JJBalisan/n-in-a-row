@@ -151,9 +151,10 @@ def cmd_play(args: argparse.Namespace) -> int:
 def _human_seats(agent: agents.Agent) -> list[agents.HumanAgent]:
     """The human agents in a seat, under any wrappers.
 
-    A wrapper (``noisy:``, or a zoo agent such as ``saboteur:`` or
-    ``locked:``) keeps the agents it wraps as attributes, so every agent
-    reachable through attributes is searched.
+    A wrapper (``noisy:``, a zoo agent such as ``saboteur:`` or
+    ``locked:``, or a user's own) keeps the agents it wraps as attributes,
+    or in a list, tuple, set or dict held by one, so every agent reachable
+    that way is searched. Each object is visited once, so a cycle ends.
 
     Args:
         agent: The seat's agent.
@@ -163,7 +164,7 @@ def _human_seats(agent: agents.Agent) -> list[agents.HumanAgent]:
     """
     found: list[agents.HumanAgent] = []
     seen: set[int] = set()
-    todo = [agent]
+    todo: list[object] = [agent]
     while todo:
         current = todo.pop()
         if id(current) in seen:
@@ -171,12 +172,21 @@ def _human_seats(agent: agents.Agent) -> list[agents.HumanAgent]:
         seen.add(id(current))
         if isinstance(current, agents.HumanAgent):
             found.append(current)
-        todo.extend(
-            value
-            for value in vars(current).values()
-            if isinstance(value, agents.Agent)
-        )
+        if isinstance(current, agents.Agent):
+            todo.extend(
+                value
+                for value in getattr(current, "__dict__", {}).values()
+                if isinstance(value, (agents.Agent, *_CONTAINERS))
+            )
+        elif isinstance(current, dict):
+            todo.extend(current.values())
+        elif isinstance(current, _CONTAINERS):
+            todo.extend(current)
     return found
+
+
+# What _human_seats looks inside besides agents.
+_CONTAINERS = (list, tuple, set, frozenset, dict)
 
 
 def cmd_match(args: argparse.Namespace) -> int:
