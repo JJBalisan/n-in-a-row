@@ -24,8 +24,11 @@ from unittest import mock
 from n_in_a_row import agents, cli
 
 HUGE = "9" * 400
-# Longer than Python's limit on reading a whole number from text.
-TOO_LONG = "9" * (max(sys.get_int_max_str_digits(), 4300) + 1)
+# Longer than Python's limit on reading a whole number from text. Python
+# versions without that limit (3.9.6, macOS's /usr/bin/python3) have no
+# sys.get_int_max_str_digits; 4300 is the limit's default where it exists.
+_max_str_digits = getattr(sys, "get_int_max_str_digits", lambda: 4300)()
+TOO_LONG = "9" * (max(_max_str_digits, 4300) + 1)
 
 BAD = (
     f"negamax:{HUGE}",
