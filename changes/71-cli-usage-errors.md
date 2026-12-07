@@ -40,6 +40,10 @@
   string to float`, and `negamax:0` printed `max_depth must be at least
   1, got 0`; each is now `error: agent spec '...': ...`, exit 2.
   `time:nan` loaded and ran; it is refused the same way (#71).
+- `time:S` refuses an S of 0 or less, or one that is not finite:
+  `time:0`, `time:-1`, `time:inf` and `time:1e400` loaded and ran; each
+  is now `error: agent spec '...': S must be a number of seconds above 0,
+  not '...'`, exit 2, also under `noisy:` (#71).
 - A `negamax:D` with more digits than Python reads as a whole number
   (4300 by default) ended with a `ValueError: Exceeds the limit (4300
   digits) for integer string conversion` traceback, exit 1; it is now one

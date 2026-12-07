@@ -373,7 +373,8 @@ def load_agent(
 
     Every spec that takes another spec reads it with this function, so
     they compose: ``noisy:0.2:saboteur:0.1``, ``saboteur:0.1:noisy:0.2``.
-    D is a whole number from 1 and S a number (not NaN). P and RATE are
+    D is a whole number from 1 and S a number of seconds above 0 (not
+    ``inf`` or NaN). P and RATE are
     from 0 to 1, DEPTH a whole number from 1, and CELLS names each cell
     once; given a board, each cell must be on it. D and DEPTH may be of
     any size Python reads from text (up to 4300 digits by default).
@@ -445,8 +446,9 @@ def _load_builtin(
 
     Raises:
         ValueError: Naming the spec, if ``negamax:``'s D is not a whole
-            number from 1, ``time:``'s S is not a number (NaN included),
-            or ``noisy:``'s P is not from 0 to 1.
+            number from 1, ``time:``'s S is not a finite number above 0
+            (NaN and ``inf`` are refused), or ``noisy:``'s P is not from 0
+            to 1.
     """
     agent: Agent | None
     if head == "noisy":
@@ -465,6 +467,11 @@ def _load_builtin(
             raise ValueError(f"agent spec {spec!r}: {exc}") from exc
     elif head == "time":
         seconds = _number(spec, "S", tail, float)
+        if not 0 < seconds < math.inf:
+            raise ValueError(
+                f"agent spec {spec!r}: S must be a number of seconds above"
+                f" 0, not {tail!r}"
+            )
         agent = NegamaxAgent(depth=None, time_limit=seconds, rng=rng)
     elif head == "human":
         agent = HumanAgent()
