@@ -375,7 +375,8 @@ def load_agent(
     they compose: ``noisy:0.2:saboteur:0.1``, ``saboteur:0.1:noisy:0.2``.
     D is a whole number from 1 and S a number (not NaN). P and RATE are
     from 0 to 1, DEPTH a whole number from 1, and CELLS names each cell
-    once; given a board, each cell must be on it.
+    once; given a board, each cell must be on it. D and DEPTH may be of
+    any size Python reads from text (up to 4300 digits by default).
 
     Anything else is read as ``module.path:attribute``. The attribute may be an
     :class:`Agent`, an Agent subclass, or a factory returning an Agent or an
@@ -591,14 +592,23 @@ def _number(
 ) -> float:
     """Reads a spec's numeric field as ``kind``; NaN is refused.
 
+    A whole number is taken as it is, never converted to a float, unless
+    it has more digits than Python will read from text
+    (:func:`sys.get_int_max_str_digits`, 4300 by default).
+
     Raises:
-        ValueError: Naming the spec, if it does not parse or is NaN.
+        ValueError: Naming the spec, if it does not parse, is NaN or is a
+            whole number with too many digits to read.
     """
     try:
         value = kind(text)
     except ValueError:
+        if kind is int and text.strip().lstrip("+-").isdigit():
+            raise ValueError(
+                f"agent spec {spec!r}: {field} has too many digits"
+            ) from None
         value = math.nan
-    if math.isnan(value):
+    if isinstance(value, float) and math.isnan(value):
         what = "a whole number" if kind is int else "a number"
         raise ValueError(
             f"agent spec {spec!r}: {field} must be {what}, not {text!r}"

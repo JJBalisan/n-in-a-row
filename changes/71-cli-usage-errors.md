@@ -40,3 +40,9 @@
   string to float`, and `negamax:0` printed `max_depth must be at least
   1, got 0`; each is now `error: agent spec '...': ...`, exit 2.
   `time:nan` loaded and ran; it is refused the same way (#71).
+- A `negamax:D` with more digits than Python reads as a whole number
+  (4300 by default) ended with a `ValueError: Exceeds the limit (4300
+  digits) for integer string conversion` traceback, exit 1; it is now one
+  `error: agent spec '...': D has too many digits` line, exit 2, and so is
+  such a `stealth:` DEPTH. A shorter long D (400 nines, say) is a whole
+  number from 1 and runs, as before; so does such a DEPTH (#71).
