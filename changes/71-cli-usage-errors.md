@@ -21,3 +21,5 @@
   A `ValueError` or `ImportError` from your own spec's module or factory
   while the command sets up names the spec: `error: agent spec
   'myagent:make': bad config` (#71).
+  A spec with a relative module path (`.foo:bar`) is one `error: ...` line
+  naming the spec, exit 2, where it gave a `TypeError` traceback (#71).

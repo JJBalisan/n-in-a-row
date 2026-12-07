@@ -391,7 +391,7 @@ def load_agent(
     Raises:
         ValueError: If a built-in's numeric tail does not parse, a zoo spec
             is missing a field, or the spec is unknown and has no
-            attribute part.
+            attribute part or a relative module path.
         ImportError: If the module cannot be imported.
         SpecAttributeError: If the module has no such attribute.
         SpecTypeError: If the attribute does not yield an agent.
@@ -557,7 +557,8 @@ def _load_attribute(
         A new agent, or the attribute itself when it is an Agent instance.
 
     Raises:
-        ValueError: If there is no attribute part.
+        ValueError: If there is no attribute part, or the module path is
+            relative.
         ImportError: If the module does not exist.
         SpecAttributeError: If the module has no such attribute.
         SpecTypeError: If the attribute does not yield an agent.
@@ -571,6 +572,14 @@ def _load_attribute(
             "noisy:P:AGENT, or module:attribute".format(
                 spec, ", ".join(sorted(BUILTINS))
             )
+        )
+    if head.startswith("."):
+        # import_module raises TypeError for this, which is not caught
+        # below: a TypeError from a user's module is a bug and keeps its
+        # traceback.
+        raise ValueError(
+            f"agent spec {spec!r}: module path {head!r} is relative; give "
+            "the full dotted path"
         )
     try:
         module = importlib.import_module(head)
