@@ -141,13 +141,13 @@ class PolicyAgent(agents.Agent):
             x.shape[1] != self.policy.W1.shape[0]
             or self.policy.W2.shape[1] != board.size
         ):
-            raise ValueError(
+            raise agents.BoardMismatchError(
                 f"weights fit a board of {self.policy.W2.shape[1]} cells, "
                 f"not {board.rows}x{board.cols}"
             )
         shape = self.policy.shape
         if shape is not None and shape != (board.rows, board.cols, board.k):
-            raise ValueError(
+            raise agents.BoardMismatchError(
                 f"weights fit {shape[0]}x{shape[1]}, {shape[2]} in a row, "
                 f"not {board.rows}x{board.cols}, {board.k} in a row"
             )

@@ -15,7 +15,7 @@ import contextlib
 import random
 import sys
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from typing import TextIO
 
 from n_in_a_row import agents, arena, game, search, shape_args, version
@@ -36,6 +36,29 @@ def _shape(args: argparse.Namespace) -> tuple[int, int, int | None]:
     return shape_args.requested(args)
 
 
+class _UsageError(Exception):
+    """A bad depth, agent spec or board, found while setting a command up."""
+
+
+@contextlib.contextmanager
+def _setting_up() -> Iterator[None]:
+    """Reports a ValueError or ImportError raised inside as a usage error.
+
+    Only a command's setup runs inside: parsing depths and agent specs,
+    importing a spec's module, building the board, engine and agents. An
+    error raised while a game is played, such as a bug in a user's own
+    ``module:attribute`` agent, is not caught, so it keeps its traceback.
+
+    Raises:
+        _UsageError: For a ValueError or ImportError raised inside; main()
+            prints it as one ``error: ...`` line and exits 2 (#71).
+    """
+    try:
+        yield
+    except (ValueError, ImportError) as exc:
+        raise _UsageError(str(exc)) from exc
+
+
 def _color(stream: TextIO = sys.stdout) -> bool:
     """Whether to use ANSI colour and progress output on ``stream``."""
     return hasattr(stream, "isatty") and stream.isatty()
@@ -53,10 +76,11 @@ def cmd_play(args: argparse.Namespace) -> int:
     Returns:
         0 when the game ends or the player quits.
     """
-    rows, cols, k = _shape(args)
-    rng = random.Random(args.seed)
-    board = game.Board(rows, cols, k)
-    engine = agents.load_agent(args.opponent, rng)
+    with _setting_up():
+        rows, cols, k = _shape(args)
+        rng = random.Random(args.seed)
+        board = game.Board(rows, cols, k)
+        engine = agents.load_agent(args.opponent, rng)
     human = agents.HumanAgent()
     human_side = game.X if args.side.upper() == "X" else game.O
     color = _color()
@@ -169,10 +193,12 @@ def cmd_match(args: argparse.Namespace) -> int:
         0 when every game was played, 1 when a human seat stopped the
         match.
     """
-    rows, cols, k = _shape(args)
-    rng = random.Random(args.seed)
-    a = agents.load_agent(args.a, random.Random(rng.getrandbits(32)))
-    b = agents.load_agent(args.b, random.Random(rng.getrandbits(32)))
+    with _setting_up():
+        rows, cols, k = _shape(args)
+        game.Board(rows, cols, k)  # A bad shape is a usage error.
+        rng = random.Random(args.seed)
+        a = agents.load_agent(args.a, random.Random(rng.getrandbits(32)))
+        b = agents.load_agent(args.b, random.Random(rng.getrandbits(32)))
     for seat in (a, b):
         for human in _human_seats(seat):
             human.undo_unavailable = "  undo is not available in a match"
@@ -235,7 +261,12 @@ def cmd_selfplay(args: argparse.Namespace) -> int:
     Returns:
         0.
     """
-    rows, cols, k = _shape(args)
+    with _setting_up():
+        rows, cols, k = _shape(args)
+        game.Board(rows, cols, k)  # A bad shape is a usage error.
+        # arena.selfplay builds its agents as the games are played, so the
+        # spec is checked here, where a bad one is a usage error.
+        agents.load_agent(args.agent, random.Random(0))
     started = time.perf_counter()
     counts = {game.X: 0, game.O: 0, game.DRAW: 0}
     n = 0
@@ -291,12 +322,13 @@ def cmd_solve(args: argparse.Namespace) -> int:
     Returns:
         0.
     """
-    rows, cols, k = _shape(args)
-    board = game.Board(rows, cols, k)
-    for token in args.moves:
-        board.push(board.parse_move(token))
-    # Before any output: a bad --depth is a usage error, not a half run.
-    engine = search.Negamax(max_depth=args.depth, time_limit=args.time)
+    with _setting_up():
+        rows, cols, k = _shape(args)
+        board = game.Board(rows, cols, k)
+        for token in args.moves:
+            board.push(board.parse_move(token))
+        # Before any output: a bad --depth is a usage error, not a half run.
+        engine = search.Negamax(max_depth=args.depth, time_limit=args.time)
     print(board.render(color=_color()))
     print()
     started = time.perf_counter()
@@ -337,8 +369,11 @@ def cmd_bench(args: argparse.Namespace) -> int:
     Returns:
         0.
     """
-    rows, cols, k = _shape(args)
-    k = game.Board(rows, cols, k).k  # The Board's own default for None.
+    with _setting_up():
+        rows, cols, k = _shape(args)
+        k = game.Board(rows, cols, k).k  # The Board's own default for None.
+        # Before any output: a bad --depth is a usage error, not a half run.
+        engine = search.Negamax(max_depth=args.depth)
     print(f"board {rows}x{cols}, {k} in a row")
 
     t = time.perf_counter()
@@ -355,7 +390,6 @@ def cmd_bench(args: argparse.Namespace) -> int:
         f"{dt:.2f}s -> {plies / max(1e-9, dt):.0f} moves/s"
     )
 
-    engine = search.Negamax(max_depth=args.depth)
     b = game.Board(rows, cols, k)
     t = time.perf_counter()
     r = engine.search(b)
@@ -502,8 +536,10 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         The exit code: 0 on success, 1 when a human seat stops a match,
         2 for an invalid move, bad arguments (argparse raises SystemExit
-        itself), a bad depth or agent spec, or an agent that cannot play
-        the board, 130 on Ctrl-C.
+        itself), a bad depth, agent spec or board found while setting the
+        command up, or an agent that raises agents.BoardMismatchError, 130
+        on Ctrl-C. Any other exception raised while a game is played, such
+        as a bug in a user's own agent, propagates with its traceback.
     """
     args = build_parser().parse_args(argv)
     try:
@@ -511,10 +547,10 @@ def main(argv: list[str] | None = None) -> int:
     except game.InvalidMove as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    except (ValueError, ImportError) as exc:
-        # A bad depth or agent spec, a board the agent cannot play, or a
-        # spec's module that will not import: one line, not a traceback
-        # (#71).
+    except (_UsageError, agents.BoardMismatchError) as exc:
+        # A bad depth, agent spec or board found while setting up, or a
+        # board an agent says it cannot play: one line, not a traceback
+        # (#71). Any other error raised during a game keeps its traceback.
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except agents.Undo:

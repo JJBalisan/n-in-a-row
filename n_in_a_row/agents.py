@@ -312,6 +312,16 @@ class SpecTypeError(TypeError, ValueError):
     """
 
 
+class BoardMismatchError(ValueError):
+    """Raised by an agent asked to move on a board it cannot play.
+
+    For example, a policy whose weights were trained for another board
+    size. The CLI reports it as one ``error: ...`` line with exit 2 even
+    when it is raised during a game (#71); any other error an agent raises
+    there keeps its traceback.
+    """
+
+
 def load_agent(
     spec: str,
     rng: random.Random | None = None,
