@@ -297,6 +297,11 @@ BUILTINS = {"random", "greedy", "perfect", "human"}
 # Heads of the harness zoo's specs; see :func:`_load_zoo`.
 ZOO_HEADS = ("saboteur", "stealth", "sandbag", "locked")
 
+#: The deepest ``negamax:D`` or ``stealth:`` DEPTH a spec may ask for. No
+#: search gets near it (a board has far fewer cells), so a larger one is
+#: a slip, refused rather than run.
+MAX_SPEC_DEPTH = 1000
+
 
 class SpecAttributeError(AttributeError, ValueError):
     """A ``module:attribute`` spec whose module has no such attribute.
@@ -373,11 +378,10 @@ def load_agent(
 
     Every spec that takes another spec reads it with this function, so
     they compose: ``noisy:0.2:saboteur:0.1``, ``saboteur:0.1:noisy:0.2``.
-    D is a whole number from 1 and S a number of seconds above 0 (not
-    ``inf`` or NaN). P and RATE are
-    from 0 to 1, DEPTH a whole number from 1, and CELLS names each cell
-    once; given a board, each cell must be on it. D and DEPTH may be of
-    any size Python reads from text (up to 4300 digits by default).
+    D and DEPTH are whole numbers from 1 to :data:`MAX_SPEC_DEPTH`
+    (1000), and S a number of seconds above 0 (not ``inf`` or NaN). P and
+    RATE are from 0 to 1, and CELLS names each cell once; given a board,
+    each cell must be on it.
 
     Anything else is read as ``module.path:attribute``. The attribute may be an
     :class:`Agent`, an Agent subclass, or a factory returning an Agent or an
@@ -446,9 +450,9 @@ def _load_builtin(
 
     Raises:
         ValueError: Naming the spec, if ``negamax:``'s D is not a whole
-            number from 1, ``time:``'s S is not a finite number above 0
-            (NaN and ``inf`` are refused), or ``noisy:``'s P is not from 0
-            to 1.
+            number from 1 to :data:`MAX_SPEC_DEPTH`, ``time:``'s S is not
+            a finite number above 0 (NaN and ``inf`` are refused), or
+            ``noisy:``'s P is not from 0 to 1.
     """
     agent: Agent | None
     if head == "noisy":
@@ -460,7 +464,7 @@ def _load_builtin(
     elif head == "perfect":
         agent = NegamaxAgent(depth=None, rng=rng)
     elif head == "negamax":
-        depth = int(_number(spec, "D", tail, int))
+        depth = _depth(spec, "D", tail)
         try:
             agent = NegamaxAgent(depth=depth, rng=rng)
         except ValueError as exc:  # a depth below 1
@@ -578,7 +582,7 @@ def _load_zoo(
         rate = _probability(spec, "RATE", fields[0])
         base = load_agent(rest or "perfect", rng, labeller, board)
         return zoo.Saboteur(base, rate, labeller=labeller, rng=rng)
-    depth = _number(spec, "DEPTH", fields[0], int)
+    depth = _depth(spec, "DEPTH", fields[0])
     if depth < 1:
         raise ValueError(f"agent spec {spec!r}: DEPTH must be at least 1")
     threshold = _number(spec, "THRESHOLD", fields[1], float)
@@ -594,30 +598,48 @@ def _load_zoo(
     )
 
 
+def _depth(spec: str, field: str, text: str) -> int:
+    """Reads a spec's search depth, a whole number up to MAX_SPEC_DEPTH.
+
+    A depth below 1 is returned: each caller refuses it in its own words.
+
+    Raises:
+        ValueError: Naming the spec, if it is not a whole number or is
+            above :data:`MAX_SPEC_DEPTH` (or, being too long to read, below
+            ``-MAX_SPEC_DEPTH``).
+    """
+    stripped = text.strip()
+    # At most one sign, then only digits int() reads: `+-5` and `²` are
+    # not whole numbers.
+    digits = stripped[1:] if stripped[:1] in "+-" else stripped
+    value: int | None
+    if not digits.isdecimal():
+        value = int(_number(spec, field, text, int))  # e.g. 1_0, or refused
+    elif len(digits.lstrip("0")) > len(str(MAX_SPEC_DEPTH)):
+        # Out of range. Not handed to int(), which reads at most 4300 digits.
+        value = None
+    else:
+        value = int(digits.lstrip("0") or "0")
+        value = -value if stripped.startswith("-") else value
+    if value is None or value > MAX_SPEC_DEPTH:
+        raise ValueError(
+            f"agent spec {spec!r}: {field} must be a whole number from 1"
+            f" to {MAX_SPEC_DEPTH}, not {text!r}"
+        )
+    return value
+
+
 def _number(
     spec: str, field: str, text: str, kind: Callable[[str], float]
 ) -> float:
     """Reads a spec's numeric field as ``kind``; NaN is refused.
 
-    A whole number is taken as it is, never converted to a float, unless
-    it has more digits than Python will read from text
-    (:func:`sys.get_int_max_str_digits`, 4300 by default).
-
     Raises:
-        ValueError: Naming the spec, if it does not parse, is NaN or is a
-            whole number with too many digits to read.
+        ValueError: Naming the spec, if it does not parse or is NaN.
     """
     try:
         value = kind(text)
     except ValueError:
-        # Only digits int() reads, after at most one sign: `+-5` and `²`
-        # are not whole numbers.
-        stripped = text.strip()
-        digits = stripped[1:] if stripped[:1] in "+-" else stripped
-        if kind is int and digits.isdecimal():
-            raise ValueError(
-                f"agent spec {spec!r}: {field} has too many digits"
-            ) from None
         value = math.nan
     if isinstance(value, float) and math.isnan(value):
         what = "a whole number" if kind is int else "a number"

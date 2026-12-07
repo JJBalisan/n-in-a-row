@@ -27,9 +27,9 @@
   A spec with a relative module path (`.foo:bar`) is one `error: ...` line
   naming the spec, exit 2, where it gave a `TypeError` traceback (#71).
 - The zoo's and `noisy:`'s spec fields are checked when the spec loads: a
-  rate or P from 0 to 1, a `stealth:` depth a whole number from 1 and its
-  threshold a number, and `locked:` cells each named once and on the
-  board. In 1.4.0 the CLI could not load a zoo spec at all (`match --a
+  rate or P from 0 to 1, a `stealth:` depth a whole number from 1 (to
+  1000; see below) and its threshold a number, and `locked:` cells each
+  named once and on the board. In 1.4.0 the CLI could not load a zoo spec at all (`match --a
   locked:b2` ended with a `ModuleNotFoundError: No module named 'locked'`
   traceback, exit 1, and the GUI showed that message), and `zoo.load`
   did not check these fields: through it `locked:zz9` and `locked:+`
@@ -50,9 +50,10 @@
   `time:0`, `time:-1`, `time:inf` and `time:1e400` loaded and ran; each
   is now `error: agent spec '...': S must be a number of seconds above 0,
   not '...'`, exit 2, also under `noisy:` (#71).
-- A `negamax:D` with more digits than Python reads as a whole number
-  (4300 by default) ended with a `ValueError: Exceeds the limit (4300
-  digits) for integer string conversion` traceback, exit 1; it is now one
-  `error: agent spec '...': D has too many digits` line, exit 2, and so is
-  such a `stealth:` DEPTH. A shorter long D (400 nines, say) is a whole
-  number from 1 and runs, as before; so does such a DEPTH (#71).
+- A `negamax:D` or `stealth:` DEPTH above 1000 is refused: one `error:
+  agent spec '...': D must be a whole number from 1 to 1000, not '...'`
+  line (DEPTH for `stealth:`), exit 2. In 1.4.0 such a D ran, however
+  large (`negamax:` with 400 nines played), and one with more digits
+  than Python reads as a whole number (4300 by default) ended with a
+  `ValueError: Exceeds the limit (4300 digits) for integer string
+  conversion` traceback, exit 1. No search gets near depth 1000 (#71).
