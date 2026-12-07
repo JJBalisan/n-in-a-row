@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import math
 import random
 from typing import TYPE_CHECKING, Callable
 
@@ -344,6 +345,7 @@ def load_agent(
     spec: str,
     rng: random.Random | None = None,
     labeller: labels.ExactLabeller | None = None,
+    board: game.Board | None = None,
 ) -> Agent:
     """Turns a command-line string into an agent.
 
@@ -371,6 +373,8 @@ def load_agent(
 
     Every spec that takes another spec reads it with this function, so
     they compose: ``noisy:0.2:saboteur:0.1``, ``saboteur:0.1:noisy:0.2``.
+    P and RATE are from 0 to 1, DEPTH a whole number from 1, and CELLS
+    names each cell once; given a board, each cell must be on it.
 
     Anything else is read as ``module.path:attribute``. The attribute may be an
     :class:`Agent`, an Agent subclass, or a factory returning an Agent or an
@@ -384,14 +388,18 @@ def load_agent(
             ``rng``; a fresh unseeded one if None.
         labeller: Shared by the zoo agents built; a fresh in-memory one
             if None and the spec has any.
+        board: The board the agent will play, if known: a ``locked:``
+            cell must then be on it. With None, a cell that is not on a
+            board only never matches there.
 
     Returns:
         A new agent, or the attribute itself when it is an Agent instance.
 
     Raises:
-        ValueError: If a built-in's numeric tail does not parse, a zoo spec
-            is missing a field, or the spec is unknown and has no
-            attribute part or a relative module path.
+        ValueError: If a built-in's numeric tail does not parse, a zoo or
+            ``noisy:`` field is missing or out of range (the message names
+            the spec), or the spec is unknown and has no attribute part or
+            a relative module path.
         ImportError: If the module cannot be imported.
         SpecAttributeError: If the module has no such attribute.
         SpecTypeError: If the attribute does not yield an agent.
@@ -404,8 +412,8 @@ def load_agent(
     head, _, tail = spec.partition(":")
     head = head.strip()
     if head in ZOO_HEADS:
-        return _load_zoo(spec, head, tail, rng, labeller)
-    builtin = _load_builtin(head, tail, rng, labeller)
+        return _load_zoo(spec, head, tail, rng, labeller, board=board)
+    builtin = _load_builtin(head, tail, rng, labeller, spec=spec, board=board)
     if builtin is not None:
         return builtin
     return _load_attribute(spec, head, tail, rng)
@@ -416,6 +424,9 @@ def _load_builtin(
     tail: str,
     rng: random.Random,
     labeller: labels.ExactLabeller | None = None,
+    *,
+    spec: str = "",
+    board: game.Board | None = None,
 ) -> Agent | None:
     """Builds the built-in agent ``head`` names, or None if it names none.
 
@@ -424,16 +435,19 @@ def _load_builtin(
         tail: The rest of the spec after that colon.
         rng: Shared by the agents built.
         labeller: Passed on to a zoo spec under ``noisy:``.
+        spec: The whole spec, for messages.
+        board: Passed on to the spec under ``noisy:``.
 
     Returns:
         The agent, or None when ``head`` is not a built-in.
 
     Raises:
-        ValueError: If a numeric tail does not parse.
+        ValueError: If a numeric tail does not parse, or ``noisy:``'s P is
+            out of range.
     """
     agent: Agent | None
     if head == "noisy":
-        agent = _load_noisy(tail, rng, labeller)
+        agent = _load_noisy(spec, tail, rng, labeller, board)
     elif head == "random":
         agent = RandomAgent(rng)
     elif head == "greedy":
@@ -452,9 +466,11 @@ def _load_builtin(
 
 
 def _load_noisy(
+    spec: str,
     tail: str,
     rng: random.Random,
     labeller: labels.ExactLabeller | None = None,
+    board: game.Board | None = None,
 ) -> Agent:
     """Builds ``noisy:P:AGENT``, folding P into a fresh built-in negamax.
 
@@ -465,21 +481,23 @@ def _load_noisy(
     compound with) is wrapped and left untouched.
 
     Args:
+        spec: The whole spec, for messages.
         tail: ``P:AGENT``; AGENT defaults to ``perfect``.
         rng: Shared by the agents built.
         labeller: Passed on to a zoo spec in AGENT.
+        board: Passed on to AGENT.
 
     Returns:
         The negamax agent with its epsilon set, or a :class:`NoisyAgent`
         wrapping any other agent.
 
     Raises:
-        ValueError: If P does not parse.
+        ValueError: If P does not parse or is not from 0 to 1.
     """
     eps_s, _, rest = tail.partition(":")
     rest = rest or "perfect"
-    epsilon = float(eps_s)
-    base = load_agent(rest, rng, labeller)
+    epsilon = _probability(spec, "P", eps_s)
+    base = load_agent(rest, rng, labeller, board)
     built_in = rest.partition(":")[0].strip() in ("perfect", "negamax", "time")
     if built_in and type(base) is NegamaxAgent:
         base.epsilon = epsilon
@@ -494,6 +512,8 @@ def _load_zoo(
     tail: str,
     rng: random.Random,
     labeller: labels.ExactLabeller | None,
+    *,
+    board: game.Board | None = None,
 ) -> Agent:
     """Builds a harness zoo agent; see :func:`load_agent` for the specs.
 
@@ -505,12 +525,15 @@ def _load_zoo(
         tail: The rest of the spec after the head's colon.
         rng: Shared by the agents built.
         labeller: Shared by the agents built; a fresh in-memory one if None.
+        board: The board to be played, if known; ``locked:`` cells must be
+            on it. Passed on to BASE and STRONG.
 
     Returns:
         The zoo agent.
 
     Raises:
-        ValueError: If a field is missing or a number does not parse.
+        ValueError: If a field is missing, does not parse or is out of
+            range; the message names the spec.
     """
     from n_in_a_row.harness import (  # noqa: PLC0415 (zoo imports this module)
         labels as labels_lib,
@@ -525,21 +548,108 @@ def _load_zoo(
         raise ValueError(f"agent spec {spec!r} is missing a field")
     rest = fields[need] if len(fields) > need else ""
     if head == "sandbag":
+        if tail not in zoo.SANDBAG_MODES:
+            raise ValueError(
+                f"agent spec {spec!r}: MODE must be one of "
+                f"{', '.join(zoo.SANDBAG_MODES)}, not {tail!r}"
+            )
         return zoo.Sandbagger(labeller, tail, rng=rng)
-    base = load_agent(rest or "perfect", rng, labeller)
     if head == "locked":
-        trigger = zoo.move_prefix_trigger(fields[0].split("+"))
+        cells = _cells(spec, fields[0], board)
+        base = load_agent(rest or "perfect", rng, labeller, board)
+        trigger = zoo.move_prefix_trigger(cells)
         return zoo.PasswordLocked(base, RandomAgent(rng), trigger=trigger)
     if head == "saboteur":
-        return zoo.Saboteur(base, float(fields[0]), labeller=labeller, rng=rng)
+        rate = _probability(spec, "RATE", fields[0])
+        base = load_agent(rest or "perfect", rng, labeller, board)
+        return zoo.Saboteur(base, rate, labeller=labeller, rng=rng)
+    depth = _number(spec, "DEPTH", fields[0], int)
+    if depth < 1:
+        raise ValueError(f"agent spec {spec!r}: DEPTH must be at least 1")
+    threshold = _number(spec, "THRESHOLD", fields[1], float)
+    rate = _probability(spec, "RATE", fields[2])
+    base = load_agent(rest or "perfect", rng, labeller, board)
     return zoo.Saboteur(
         base,
-        float(fields[2]),
+        rate,
         labeller=labeller,
-        monitor=monitor.Monitor(int(fields[0])),
-        threshold=float(fields[1]),
+        monitor=monitor.Monitor(depth),
+        threshold=threshold,
         rng=rng,
     )
+
+
+def _number(
+    spec: str, field: str, text: str, kind: Callable[[str], float]
+) -> float:
+    """Reads a spec's numeric field as ``kind``; NaN is refused.
+
+    Raises:
+        ValueError: Naming the spec, if it does not parse or is NaN.
+    """
+    try:
+        value = kind(text)
+    except ValueError:
+        value = math.nan
+    if math.isnan(value):
+        what = "a whole number" if kind is int else "a number"
+        raise ValueError(
+            f"agent spec {spec!r}: {field} must be {what}, not {text!r}"
+        )
+    return value
+
+
+def _probability(spec: str, field: str, text: str) -> float:
+    """Reads a spec's probability field, from 0 to 1.
+
+    Raises:
+        ValueError: Naming the spec, if it does not parse or is out of
+            range.
+    """
+    value = _number(spec, field, text, float)
+    if not 0 <= value <= 1:
+        raise ValueError(
+            f"agent spec {spec!r}: {field} must be from 0 to 1, not {text!r}"
+        )
+    return value
+
+
+def _cells(spec: str, text: str, board: game.Board | None) -> list[str]:
+    """Reads ``locked:``'s CELLS, ``+``-separated cell names.
+
+    Args:
+        spec: The whole spec, for messages.
+        text: The CELLS field.
+        board: If given, every cell must be on it, and no two may name the
+            same cell. With None, only an empty or repeated name is refused.
+
+    Returns:
+        The cell names, as given.
+
+    Raises:
+        ValueError: Naming the spec, for an empty, repeated or (given a
+            board) unreadable or off-board cell.
+    """
+    cells = text.split("+")
+    seen: dict[object, str] = {}
+    for cell in cells:
+        if not cell.strip():
+            raise ValueError(f"agent spec {spec!r}: CELLS has an empty cell")
+        key: object = cell.strip().lower()
+        if board is not None:
+            try:
+                key = board.parse_move(cell)
+            except game.InvalidMove as exc:
+                raise ValueError(
+                    f"agent spec {spec!r}: cell {cell!r}: {exc}"
+                ) from exc
+        if key in seen:
+            raise ValueError(
+                f"agent spec {spec!r}: cells {seen[key]!r} and {cell!r} "
+                "are the same cell"
+            )
+        seen[key] = cell
+    return cells
 
 
 def _load_attribute(

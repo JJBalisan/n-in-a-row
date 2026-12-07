@@ -7,6 +7,8 @@
   `load_agent` when a `module:attribute` spec's module, while imported, or
   its factory or agent class, while called, raises a `ValueError` or an
   `ImportError`; the message names the spec (#71).
+- `load_agent` takes an optional `board`, the board the agent will play;
+  a `locked:` cell must then be on it. The CLI and the GUI pass it (#71).
 
 ### Fixed
 
@@ -23,3 +25,10 @@
   'myagent:make': bad config` (#71).
   A spec with a relative module path (`.foo:bar`) is one `error: ...` line
   naming the spec, exit 2, where it gave a `TypeError` traceback (#71).
+- The zoo's and `noisy:`'s spec fields are checked when the spec loads: a
+  rate or P from 0 to 1, a `stealth:` depth a whole number from 1 and its
+  threshold a number, and `locked:` cells each named once and on the
+  board. `locked:zz9` and `locked:+` played random all game and
+  `saboteur:2` ran; now these, and a field that does not parse
+  (`saboteur:abc`, which printed `could not convert string to float`),
+  are one `error: agent spec '...': ...` line, exit 2 (#71).

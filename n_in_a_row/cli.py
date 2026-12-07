@@ -80,7 +80,7 @@ def cmd_play(args: argparse.Namespace) -> int:
         rows, cols, k = _shape(args)
         rng = random.Random(args.seed)
         board = game.Board(rows, cols, k)
-        engine = agents.load_agent(args.opponent, rng)
+        engine = agents.load_agent(args.opponent, rng, board=board)
     human = agents.HumanAgent()
     human_side = game.X if args.side.upper() == "X" else game.O
     color = _color()
@@ -205,10 +205,15 @@ def cmd_match(args: argparse.Namespace) -> int:
     """
     with _setting_up():
         rows, cols, k = _shape(args)
-        game.Board(rows, cols, k)  # A bad shape is a usage error.
+        # A bad shape is a usage error, and a locked: cell must be on it.
+        board = game.Board(rows, cols, k)
         rng = random.Random(args.seed)
-        a = agents.load_agent(args.a, random.Random(rng.getrandbits(32)))
-        b = agents.load_agent(args.b, random.Random(rng.getrandbits(32)))
+        a = agents.load_agent(
+            args.a, random.Random(rng.getrandbits(32)), board=board
+        )
+        b = agents.load_agent(
+            args.b, random.Random(rng.getrandbits(32)), board=board
+        )
     for seat in (a, b):
         for human in _human_seats(seat):
             human.undo_unavailable = "  undo is not available in a match"
@@ -273,10 +278,11 @@ def cmd_selfplay(args: argparse.Namespace) -> int:
     """
     with _setting_up():
         rows, cols, k = _shape(args)
-        game.Board(rows, cols, k)  # A bad shape is a usage error.
+        # A bad shape is a usage error, and a locked: cell must be on it.
+        board = game.Board(rows, cols, k)
         # arena.selfplay builds its agents as the games are played, so the
         # spec is checked here, where a bad one is a usage error.
-        agents.load_agent(args.agent, random.Random(0))
+        agents.load_agent(args.agent, random.Random(0), board=board)
     started = time.perf_counter()
     counts = {game.X: 0, game.O: 0, game.DRAW: 0}
     n = 0

@@ -340,8 +340,8 @@ def load(
         A new agent.
 
     Raises:
-        ValueError: If a zoo spec is missing a field or a number does not
-            parse.
+        ValueError: If a zoo spec is missing a field, or a field does not
+            parse or is out of range.
     """
     return agents.load_agent(spec, rng, labeller)
 
