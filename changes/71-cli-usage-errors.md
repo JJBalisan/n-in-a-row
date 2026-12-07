@@ -29,17 +29,23 @@
 - The zoo's and `noisy:`'s spec fields are checked when the spec loads: a
   rate or P from 0 to 1, a `stealth:` depth a whole number from 1 and its
   threshold a number, and `locked:` cells each named once and on the
-  board. `locked:zz9` and `locked:+` played random all game and
-  `saboteur:2` ran; now these, and a field that does not parse
-  (`saboteur:abc`, which printed `could not convert string to float`),
-  are one `error: agent spec '...': ...` line, exit 2 (#71). The GUI's
-  New game refuses such a spec in its "Cannot load opponent" dialog.
+  board. In 1.4.0 the CLI could not load a zoo spec at all (`match --a
+  locked:b2` ended with a `ModuleNotFoundError: No module named 'locked'`
+  traceback, exit 1, and the GUI showed that message), and `zoo.load`
+  did not check these fields: through it `locked:zz9` and `locked:+`
+  played random all game, `saboteur:2` ran and `saboteur:abc` raised
+  `could not convert string to float`. `noisy:2` ran, and `noisy:abc`
+  ended with a `could not convert string to float` traceback, exit 1.
+  Each such spec is now one `error: agent spec '...': ...` line, exit 2
+  (#71). The GUI's New game refuses it in its "Cannot load opponent"
+  dialog.
 - A bad `negamax:D` or `time:S` field names the spec too: `negamax:abc`,
   `negamax:2.5`, a missing D or S (`negamax`, `time:`) and `time:abc`
-  printed Python's `invalid literal for int()` or `could not convert
-  string to float`, and `negamax:0` printed `max_depth must be at least
-  1, got 0`; each is now `error: agent spec '...': ...`, exit 2.
-  `time:nan` loaded and ran; it is refused the same way (#71).
+  ended with a `ValueError` traceback (`invalid literal for int()` or
+  `could not convert string to float`), exit 1, and `negamax:0` with one
+  ending `max_depth must be at least 1, got 0`; each is now `error: agent
+  spec '...': ...`, exit 2. `time:nan` loaded and ran; it is refused the
+  same way (#71).
 - `time:S` refuses an S of 0 or less, or one that is not finite:
   `time:0`, `time:-1`, `time:inf` and `time:1e400` loaded and ran; each
   is now `error: agent spec '...': S must be a number of seconds above 0,
