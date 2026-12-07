@@ -348,9 +348,7 @@ class TicTacToeGUI:
                 agent = (
                     None
                     if spec == "human"
-                    else agents.load_agent(
-                        spec, self.rng, board=game.Board(rows, cols, k)
-                    )
+                    else agents.load_agent(spec, self.rng)
                 )
             except Exception as exc:  # noqa: BLE001 - shown in a dialog
                 messagebox.showerror("Cannot load opponent", str(exc))

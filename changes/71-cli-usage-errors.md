@@ -8,7 +8,7 @@
   its factory or agent class, while called, raises a `ValueError` or an
   `ImportError`; the message names the spec (#71).
 - `load_agent` takes an optional `board`, the board the agent will play;
-  a `locked:` cell must then be on it. The CLI and the GUI pass it (#71).
+  a `locked:` cell must then be on it. The CLI passes it (#71).
 
 ### Fixed
 
