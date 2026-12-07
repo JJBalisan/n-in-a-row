@@ -610,7 +610,11 @@ def _number(
     try:
         value = kind(text)
     except ValueError:
-        if kind is int and text.strip().lstrip("+-").isdigit():
+        # Only digits int() reads, after at most one sign: `+-5` and `²`
+        # are not whole numbers.
+        stripped = text.strip()
+        digits = stripped[1:] if stripped[:1] in "+-" else stripped
+        if kind is int and digits.isdecimal():
             raise ValueError(
                 f"agent spec {spec!r}: {field} has too many digits"
             ) from None
