@@ -8,7 +8,8 @@
   its factory or agent class, while called, raises a `ValueError` or an
   `ImportError`; the message names the spec (#71).
 - `load_agent` takes an optional `board`, the board the agent will play;
-  a `locked:` cell must then be on it. The CLI passes it (#71).
+  a `locked:` cell must then be on it. The CLI and the GUI's New game
+  pass it (#71).
 
 ### Fixed
 
@@ -31,4 +32,5 @@
   board. `locked:zz9` and `locked:+` played random all game and
   `saboteur:2` ran; now these, and a field that does not parse
   (`saboteur:abc`, which printed `could not convert string to float`),
-  are one `error: agent spec '...': ...` line, exit 2 (#71).
+  are one `error: agent spec '...': ...` line, exit 2 (#71). The GUI's
+  New game refuses such a spec in its "Cannot load opponent" dialog.

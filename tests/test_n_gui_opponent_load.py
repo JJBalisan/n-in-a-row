@@ -141,8 +141,8 @@ class TestFailedOpponentLoad(unittest.TestCase):
         # game to keep, so the old fallback stays until JJ decides.
         perfect = _Agent()
 
-        def load(spec, rng):
-            del rng
+        def load(spec, rng, board=None):
+            del rng, board
             if spec == 'perfect':
                 return perfect
             raise ValueError(f'unknown agent spec {spec!r}')
