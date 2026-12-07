@@ -312,6 +312,24 @@ class SpecTypeError(TypeError, ValueError):
     """
 
 
+class SpecValueError(ValueError):
+    """A ValueError raised by a ``module:attribute`` spec's own code.
+
+    That is its module, while it is imported, or its factory or agent
+    class, while it is called. The message names the spec, so the CLI's
+    one-line usage error (#71) says which agent failed.
+    """
+
+
+class SpecImportError(ImportError):
+    """An ImportError raised by a ``module:attribute`` spec's own code.
+
+    For example a dependency its module or factory imports. Not raised
+    when the spec's module itself does not exist. See
+    :class:`SpecValueError`.
+    """
+
+
 class BoardMismatchError(ValueError):
     """Raised by an agent asked to move on a board it cannot play.
 
@@ -377,6 +395,9 @@ def load_agent(
         ImportError: If the module cannot be imported.
         SpecAttributeError: If the module has no such attribute.
         SpecTypeError: If the attribute does not yield an agent.
+        SpecValueError, SpecImportError: If the module, while imported, or
+            the factory or class, while called, raises a ValueError or an
+            ImportError; the message names the spec.
     """
     rng = rng or random.Random()
     spec = spec.strip()
@@ -537,9 +558,12 @@ def _load_attribute(
 
     Raises:
         ValueError: If there is no attribute part.
-        ImportError: If the module cannot be imported.
+        ImportError: If the module does not exist.
         SpecAttributeError: If the module has no such attribute.
         SpecTypeError: If the attribute does not yield an agent.
+        SpecValueError, SpecImportError: If the module, while imported, or
+            the factory or class, while called, raises a ValueError or an
+            ImportError.
     """
     if not tail:
         raise ValueError(
@@ -548,13 +572,31 @@ def _load_attribute(
                 spec, ", ".join(sorted(BUILTINS))
             )
         )
-    module = importlib.import_module(head)
+    try:
+        module = importlib.import_module(head)
+    except ModuleNotFoundError as exc:
+        if exc.name is not None and (head + ".").startswith(exc.name + "."):
+            raise  # the spec's module, or a package on its path, is missing
+        raise _spec_error(spec, exc) from exc
+    except (ValueError, ImportError) as exc:
+        raise _spec_error(spec, exc) from exc
     try:
         obj = getattr(module, tail)
     except AttributeError as exc:
         raise SpecAttributeError(f"agent spec {spec!r}: {exc}") from exc
     if isinstance(obj, Agent):
         return obj
+    try:
+        made = _make(obj, spec, rng)
+    except (ValueError, ImportError) as exc:
+        raise _spec_error(spec, exc) from exc
+    if made is None:
+        raise SpecTypeError(f"agent spec {spec!r} did not yield an Agent")
+    return made
+
+
+def _make(obj: object, spec: str, rng: random.Random) -> Agent | None:
+    """Calls a spec's agent class or factory; None if it yields no agent."""
     if _is_agent_class(obj):
         return _call(obj, rng)
     if callable(obj):
@@ -565,7 +607,15 @@ def _load_attribute(
             return made
         if callable(made):
             return FunctionAgent(made, name=spec)
-    raise SpecTypeError(f"agent spec {spec!r} did not yield an Agent")
+    return None
+
+
+def _spec_error(spec: str, exc: Exception) -> Exception:
+    """The error that reports ``exc``, raised by a spec's code, by spec."""
+    message = f"agent spec {spec!r}: {exc}"
+    if isinstance(exc, ImportError):
+        return SpecImportError(message, name=exc.name, path=exc.path)
+    return SpecValueError(message)
 
 
 def _is_agent_class(obj: object) -> bool:
