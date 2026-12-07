@@ -187,13 +187,12 @@ class TestBench(unittest.TestCase):
                 '            eval +0.01 (horizon-limited)',
             ],
         )
-        self.assertIn(
-            lines[4],
-            [
-                '  batchenv: 2 envs x 2 steps = 4 moves in T -> R moves/s',
-                '  batchenv: skipped (numpy not installed)',
-            ],
-        )
+        batchenv = ['  batchenv: 2 envs x 2 steps = 4 moves in T -> R moves/s']
+        # Under CI NumPy must be there, so BatchEnv is really exercised
+        # (#56); only a local run without the test extra may skip it.
+        if not os.environ.get('CI'):
+            batchenv.append('  batchenv: skipped (numpy not installed)')
+        self.assertIn(lines[4], batchenv)
         self.assertEqual(len(lines), 5)
 
 
