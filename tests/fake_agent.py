@@ -9,6 +9,8 @@ Each attribute is one of the shapes load_agent accepts (or must reject):
     fake_agent:NOT_AN_AGENT   neither callable nor an Agent: TypeError
     fake_agent:make_nothing   a factory returning a non-callable: TypeError
     fake_agent:Interrupts     an agent whose select() acts like Ctrl-C
+    fake_agent:BuggyMidGame   an agent whose select() has a bug (ValueError)
+                              from its second move on
 """
 
 from n_in_a_row import agents
@@ -63,6 +65,28 @@ class Interrupts(agents.Agent):
             KeyboardInterrupt: Always.
         """
         raise KeyboardInterrupt
+
+
+class BuggyMidGame(agents.Agent):
+    """Plays its first move, then fails as a bug in a user's agent would."""
+
+    name = "buggy-mid-game"
+
+    def select(self, board):
+        """Plays the first legal move until the second ply, then fails.
+
+        Args:
+            board: The position to move in.
+
+        Returns:
+            The lowest legal cell index, on the first two plies.
+
+        Raises:
+            ValueError: From the third ply on, as a bug in the agent.
+        """
+        if board.ply >= 2:
+            raise ValueError("bug inside the agent")
+        return board.legal_moves()[0]
 
 
 INSTANCE = LastLegal()

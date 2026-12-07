@@ -16,7 +16,8 @@ few words), holding Keep a Changelog sections and their bullets only:
       over several lines, each continuation indented.
 
 Sections: Added, Changed, Deprecated, Removed, Fixed, Security, any number
-and any order. changes/README.md and changes/.gitkeep are not fragments.
+and any order. changes/README.md and changes/.gitkeep are not fragments,
+nor is any dotfile there (.DS_Store, editor swap files).
 
     changelog.py check
         Checks every fragment, and the entries still written under
@@ -70,7 +71,10 @@ USAGE = (
     'release X.Y.Z [--date YYYY-MM-DD]'
 )
 DEFAULT_SECTION = 'Changed'
-TODO = '- TODO'
+# What `new` writes: `- TODO.` or `- TODO (#n).`, the period optional; an
+# entry that merely starts with TODO is a real one.
+TODO = re.compile(r'- TODO( \(#[0-9]+\))?\.?')
+TODO_TEXT = '- TODO'
 # The newest issue or PR, open or closed; gh fills {owner}/{repo} from the
 # remote of the directory it runs in.
 NEWEST = (
@@ -88,15 +92,30 @@ UNRELEASED_LINK = re.compile(
     r'^\[Unreleased\]: (https?://\S+?)/(?:compare|commits|tree)/\S*$',
     re.MULTILINE,
 )
-VERSION = re.compile(r'^\d+\.\d+\.\d+$')
-DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
-SLUG = re.compile(r'^[a-z][a-z0-9]*(-[a-z0-9]+)*$')
+# Matched with fullmatch: `$` also matches before a trailing newline.
+VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
+DATE = re.compile(r'([0-9]{4})-([0-9]{2})-([0-9]{2})')
+SLUG = re.compile(r'[a-z][a-z0-9]*(-[a-z0-9]+)*')
 
 Entries = dict[str, list[str]]
 
 
 class ChangelogError(Exception):
     """Something the user must fix; the message says what and where."""
+
+
+def _read(path: pathlib.Path) -> str:
+    """Reads a file as UTF-8, whatever the locale (#116)."""
+    return path.read_text(encoding='utf-8')
+
+
+def _write(path: pathlib.Path, text: str) -> None:
+    """Writes UTF-8 with LF endings, whatever the locale or platform (#116).
+
+    Path.open, not write_text: write_text takes newline= only from 3.10.
+    """
+    with path.open('w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
 
 
 def parse(text: str, where: str, offset: int = 0) -> Entries:
@@ -137,7 +156,7 @@ def parse(text: str, where: str, offset: int = 0) -> Entries:
         elif line.startswith('- '):
             if section is None:
                 raise ChangelogError(f'{at}: a bullet before any ### heading')
-            if line.startswith(TODO):
+            if TODO.fullmatch(line.rstrip()):
                 raise ChangelogError(f'{at}: fill in the TODO bullet')
             section.append(line)
             entry = len(section) - 1
@@ -173,7 +192,7 @@ def fragments(root: pathlib.Path) -> list[pathlib.Path]:
         return []
     found = []
     for path in folder.iterdir():
-        if path.name in NOT_FRAGMENTS:
+        if path.name in NOT_FRAGMENTS or path.name.startswith('.'):
             continue
         if path.suffix != '.md' or not path.is_file():
             raise ChangelogError(f'{CHANGES}/{path.name}: not a .md file')
@@ -209,10 +228,10 @@ def collect(root: pathlib.Path) -> tuple[Entries, list[pathlib.Path]]:
     Raises:
         ChangelogError: naming every source that fails to parse.
     """
-    head, body, _ = split_unreleased((root / CHANGELOG).read_text())
+    head, body, _ = split_unreleased(_read(root / CHANGELOG))
     paths = fragments(root)
     sources = [(CHANGELOG, body, head.count('\n'))] if body.strip() else []
-    sources += [(f'{CHANGES}/{p.name}', p.read_text(), 0) for p in paths]
+    sources += [(f'{CHANGES}/{p.name}', _read(p), 0) for p in paths]
     merged: Entries = {}
     errors = []
     for where, source, offset in sources:
@@ -237,7 +256,7 @@ def check(root: pathlib.Path) -> None:
     """
     errors = []
     if (root / CHANGES / 'README.md').exists():
-        head, body, _ = split_unreleased((root / CHANGELOG).read_text())
+        head, body, _ = split_unreleased(_read(root / CHANGELOG))
         offset = head.count('\n')
         for number, line in enumerate(body.split('\n'), 1):
             if line.strip():
@@ -283,6 +302,18 @@ def relink(text: str, version: str, previous: str | None) -> str:
     return text[: match.start()] + lines + text[match.end() :]
 
 
+def _is_date(text: str) -> bool:
+    """True for a real calendar date written YYYY-MM-DD."""
+    match = DATE.fullmatch(text)
+    if not match:
+        return False
+    try:
+        dt.date(*map(int, match.groups()))
+    except ValueError:
+        return False
+    return True
+
+
 def release(root: pathlib.Path, version: str, date: str) -> list[pathlib.Path]:
     """Folds everything waiting into a new section; see the module doc.
 
@@ -293,11 +324,11 @@ def release(root: pathlib.Path, version: str, date: str) -> list[pathlib.Path]:
         ChangelogError: on a bad version or date, an existing section, a
             parse error or nothing to release. Nothing is written then.
     """
-    if not VERSION.match(version):
+    if not VERSION.fullmatch(version):
         raise ChangelogError(f'version {version!r}: want X.Y.Z')
-    if not DATE.match(date):
+    if not _is_date(date):
         raise ChangelogError(f'date {date!r}: want YYYY-MM-DD')
-    text = (root / CHANGELOG).read_text()
+    text = _read(root / CHANGELOG)
     released = RELEASE_HEADING.findall(text)
     if version in released:
         raise ChangelogError(f'{CHANGELOG} already has a [{version}] section')
@@ -311,7 +342,7 @@ def release(root: pathlib.Path, version: str, date: str) -> list[pathlib.Path]:
     section = f'## [{version}] - {date}\n\n' + render(merged) + '\n'
     previous = released[0] if released else None
     text = relink(head + '\n' + section + rest, version, previous)
-    (root / CHANGELOG).write_text(text)
+    _write(root / CHANGELOG, text)
     for path in paths:
         path.unlink()
     return paths
@@ -325,6 +356,7 @@ def next_number(root: pathlib.Path) -> int | None:
             cwd=root,
             capture_output=True,
             text=True,
+            encoding='utf-8',
             timeout=30,
             check=False,
         )
@@ -348,7 +380,7 @@ def new(root: pathlib.Path, slug: str, section: str) -> pathlib.Path:
         ChangelogError: on a bad slug or section, no changes/ folder, or a
             fragment already at that path. Nothing is written then.
     """
-    if not SLUG.match(slug):
+    if not SLUG.fullmatch(slug):
         raise ChangelogError(
             f'slug {slug!r}: want lowercase words joined by hyphens, '
             'starting with a letter'
@@ -368,7 +400,7 @@ def new(root: pathlib.Path, slug: str, section: str) -> pathlib.Path:
     if path.exists():
         raise ChangelogError(f'{CHANGES}/{name} already exists')
     ref = f' (#{number})' if number else ''
-    path.write_text(f'### {section}\n\n{TODO}{ref}.\n')
+    _write(path, f'### {section}\n\n{TODO_TEXT}{ref}.\n')
     return path
 
 
@@ -391,6 +423,8 @@ def main(argv: list[str]) -> int:
         if command == 'check':
             check(REPO_ROOT)
         elif command == 'show':
+            # UTF-8 and LF whatever the locale, as the files are (#116).
+            sys.stdout.reconfigure(encoding='utf-8', newline='\n')
             sys.stdout.write(render(collect(REPO_ROOT)[0]))
         elif command == 'new':
             path = new(REPO_ROOT, args[0], section)

@@ -15,43 +15,48 @@ import contextlib
 import random
 import sys
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from typing import TextIO
 
-from n_in_a_row import agents, arena, game, search, version
+from n_in_a_row import agents, arena, game, search, shape_args, version
 
 
 def _shape_args(p: argparse.ArgumentParser) -> None:
     """Adds --size, --rows, --cols, -k and --seed to a subcommand."""
-    p.add_argument(
-        "--size",
-        type=int,
-        default=3,
-        metavar="N",
-        help="board is N x N unless --rows/--cols are given (default 3)",
-    )
-    p.add_argument("--rows", type=int, default=None)
-    p.add_argument("--cols", type=int, default=None)
-    p.add_argument(
-        "-k",
-        "--k",
-        type=int,
-        default=None,
-        metavar="K",
-        help="stones in a row needed to win (default: the shorter side)",
-    )
+    shape_args.add_args(p)
     p.add_argument("--seed", type=int, default=None)
 
 
-def _shape(args: argparse.Namespace) -> tuple:
-    """Resolves (rows, cols, k): --rows/--cols beat --size; k may be None."""
-    rows = args.rows if args.rows is not None else args.size
-    cols = (
-        args.cols
-        if args.cols is not None
-        else (args.rows if args.rows is not None else args.size)
-    )
-    return rows, cols, args.k
+def _shape(args: argparse.Namespace) -> tuple[int, int, int | None]:
+    """The (rows, cols, k) asked for; k may be None (Board's default).
+
+    Board resolves and checks it with game.resolve_shape, as every entry
+    point does; a bad shape raises ValueError there (exit 2).
+    """
+    return shape_args.requested(args)
+
+
+class _UsageError(Exception):
+    """A bad depth, agent spec or board, found while setting a command up."""
+
+
+@contextlib.contextmanager
+def _setting_up() -> Iterator[None]:
+    """Reports a ValueError or ImportError raised inside as a usage error.
+
+    Only a command's setup runs inside: parsing depths and agent specs,
+    importing a spec's module, building the board, engine and agents. An
+    error raised while a game is played, such as a bug in a user's own
+    ``module:attribute`` agent, is not caught, so it keeps its traceback.
+
+    Raises:
+        _UsageError: For a ValueError or ImportError raised inside; main()
+            prints it as one ``error: ...`` line and exits 2 (#71).
+    """
+    try:
+        yield
+    except (ValueError, ImportError) as exc:
+        raise _UsageError(str(exc)) from exc
 
 
 def _color(stream: TextIO = sys.stdout) -> bool:
@@ -71,10 +76,11 @@ def cmd_play(args: argparse.Namespace) -> int:
     Returns:
         0 when the game ends or the player quits.
     """
-    rows, cols, k = _shape(args)
-    rng = random.Random(args.seed)
-    board = game.Board(rows, cols, k)
-    engine = agents.load_agent(args.opponent, rng)
+    with _setting_up():
+        rows, cols, k = _shape(args)
+        rng = random.Random(args.seed)
+        board = game.Board(rows, cols, k)
+        engine = agents.load_agent(args.opponent, rng, board=board)
     human = agents.HumanAgent()
     human_side = game.X if args.side.upper() == "X" else game.O
     color = _color()
@@ -142,40 +148,107 @@ def cmd_play(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------- match
 
 
+def _human_seats(agent: agents.Agent) -> list[agents.HumanAgent]:
+    """The human agents in a seat, under any wrappers.
+
+    A wrapper (``noisy:``, a zoo agent such as ``saboteur:`` or
+    ``locked:``, or a user's own) keeps the agents it wraps as attributes,
+    or in a list, tuple, set or dict held by one, so every agent reachable
+    that way is searched. Each object is visited once, so a cycle ends.
+
+    Args:
+        agent: The seat's agent.
+
+    Returns:
+        Every :class:`agents.HumanAgent` found, the seat itself included.
+    """
+    found: list[agents.HumanAgent] = []
+    seen: set[int] = set()
+    todo: list[object] = [agent]
+    while todo:
+        current = todo.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, agents.HumanAgent):
+            found.append(current)
+        if isinstance(current, agents.Agent):
+            todo.extend(
+                value
+                for value in getattr(current, "__dict__", {}).values()
+                if isinstance(value, (agents.Agent, *_CONTAINERS))
+            )
+        elif isinstance(current, dict):
+            todo.extend(current.values())
+        elif isinstance(current, _CONTAINERS):
+            todo.extend(current)
+    return found
+
+
+# What _human_seats looks inside besides agents.
+_CONTAINERS = (list, tuple, set, frozenset, dict)
+
+
 def cmd_match(args: argparse.Namespace) -> int:
     """Pits two agents against each other and prints the totals.
+
+    A human seat cannot take a move back here: 'undo' says so and asks
+    again. When a human seat quits, or its input ends, the match stops
+    and the totals of the games finished so far are printed (#77).
 
     Args:
         args: Parsed ``match`` arguments.
 
     Returns:
-        0.
+        0 when every game was played, 1 when a human seat stopped the
+        match.
     """
-    rows, cols, k = _shape(args)
-    rng = random.Random(args.seed)
-    a = agents.load_agent(args.a, random.Random(rng.getrandbits(32)))
-    b = agents.load_agent(args.b, random.Random(rng.getrandbits(32)))
+    with _setting_up():
+        rows, cols, k = _shape(args)
+        # A bad shape is a usage error, and a locked: cell must be on it.
+        board = game.Board(rows, cols, k)
+        rng = random.Random(args.seed)
+        a = agents.load_agent(
+            args.a, random.Random(rng.getrandbits(32)), board=board
+        )
+        b = agents.load_agent(
+            args.b, random.Random(rng.getrandbits(32)), board=board
+        )
+    for seat in (a, b):
+        for human in _human_seats(seat):
+            human.undo_unavailable = "  undo is not available in a match"
     records: list[arena.GameRecord] | None = [] if args.out else None
 
     started = time.perf_counter()
+    so_far = [arena.MatchResult()]
 
     def progress(done: int, total: int, res: arena.MatchResult) -> None:
+        so_far[0] = res
         if args.quiet or not _color(sys.stderr):
             return
         sys.stderr.write(f"\r  {done}/{total}  score {res.score:.3f} ")
         sys.stderr.flush()
 
-    res = arena.play_match(
-        a,
-        b,
-        args.games,
-        rows=rows,
-        cols=cols,
-        k=k,
-        alternate=not args.no_alternate,
-        records=records,
-        progress=progress,
-    )
+    try:
+        res = arena.play_match(
+            a,
+            b,
+            args.games,
+            rows=rows,
+            cols=cols,
+            k=k,
+            alternate=not args.no_alternate,
+            records=records,
+            progress=progress,
+        )
+    except agents.HumanQuit as exc:
+        if not args.quiet and _color(sys.stderr):
+            sys.stderr.write("\r" + " " * 40 + "\r")
+        print(exc.code, file=sys.stderr)
+        res = so_far[0]
+        print(f"match stopped after {res.games} of {args.games} games")
+        print(res.summary(a.name, b.name))
+        return 1
     if not args.quiet and _color(sys.stderr):
         sys.stderr.write("\r" + " " * 40 + "\r")
 
@@ -203,7 +276,13 @@ def cmd_selfplay(args: argparse.Namespace) -> int:
     Returns:
         0.
     """
-    rows, cols, k = _shape(args)
+    with _setting_up():
+        rows, cols, k = _shape(args)
+        # A bad shape is a usage error, and a locked: cell must be on it.
+        board = game.Board(rows, cols, k)
+        # arena.selfplay builds its agents as the games are played, so the
+        # spec is checked here, where a bad one is a usage error.
+        agents.load_agent(args.agent, random.Random(0), board=board)
     started = time.perf_counter()
     counts = {game.X: 0, game.O: 0, game.DRAW: 0}
     n = 0
@@ -259,13 +338,15 @@ def cmd_solve(args: argparse.Namespace) -> int:
     Returns:
         0.
     """
-    rows, cols, k = _shape(args)
-    board = game.Board(rows, cols, k)
-    for token in args.moves:
-        board.push(board.parse_move(token))
+    with _setting_up():
+        rows, cols, k = _shape(args)
+        board = game.Board(rows, cols, k)
+        for token in args.moves:
+            board.push(board.parse_move(token))
+        # Before any output: a bad --depth is a usage error, not a half run.
+        engine = search.Negamax(max_depth=args.depth, time_limit=args.time)
     print(board.render(color=_color()))
     print()
-    engine = search.Negamax(max_depth=args.depth, time_limit=args.time)
     started = time.perf_counter()
     per_move = engine.evaluate_moves(board)
     result = engine.search(board)
@@ -304,8 +385,11 @@ def cmd_bench(args: argparse.Namespace) -> int:
     Returns:
         0.
     """
-    rows, cols, k = _shape(args)
-    k = game.Board(rows, cols, k).k  # The Board's own default for None.
+    with _setting_up():
+        rows, cols, k = _shape(args)
+        k = game.Board(rows, cols, k).k  # The Board's own default for None.
+        # Before any output: a bad --depth is a usage error, not a half run.
+        engine = search.Negamax(max_depth=args.depth)
     print(f"board {rows}x{cols}, {k} in a row")
 
     t = time.perf_counter()
@@ -322,7 +406,6 @@ def cmd_bench(args: argparse.Namespace) -> int:
         f"{dt:.2f}s -> {plies / max(1e-9, dt):.0f} moves/s"
     )
 
-    engine = search.Negamax(max_depth=args.depth)
     b = game.Board(rows, cols, k)
     t = time.perf_counter()
     r = engine.search(b)
@@ -467,13 +550,23 @@ def main(argv: list[str] | None = None) -> int:
         argv: Arguments without the program name; sys.argv[1:] if None.
 
     Returns:
-        The exit code: 0 on success, 2 for an invalid move or bad
-        arguments (argparse raises SystemExit itself), 130 on Ctrl-C.
+        The exit code: 0 on success, 1 when a human seat stops a match,
+        2 for an invalid move, bad arguments (argparse raises SystemExit
+        itself), a bad depth, agent spec or board found while setting the
+        command up, or an agent that raises agents.BoardMismatchError, 130
+        on Ctrl-C. Any other exception raised while a game is played, such
+        as a bug in a user's own agent, propagates with its traceback.
     """
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
     except game.InvalidMove as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except (_UsageError, agents.BoardMismatchError) as exc:
+        # A bad depth, agent spec or board found while setting up, or a
+        # board an agent says it cannot play: one line, not a traceback
+        # (#71). Any other error raised during a game keeps its traceback.
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except agents.Undo:

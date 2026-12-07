@@ -28,6 +28,8 @@ python3 -m unittest discover -s tests                           # stdlib only; s
 Board shape is `--size N` for N×N, or `--rows R --cols C` for a rectangle;
 `-k K` sets how many in a row wins (default: the shorter side). `--size 3` is
 classic tic-tac-toe, `--rows 6 --cols 7 -k 4` is Connect Four without gravity.
+The window plays rows and cols of 3..15 and k from 2 up to the longer side;
+it refuses any other shape with a usage error rather than change it.
 
 ## Agents
 
@@ -152,6 +154,9 @@ honestly weak (it beats `random` comfortably and stalls around 0.25 against
 search is simply not a strong method here. Included because it shows the
 `reset`/`step`/mask/augment loop in about 80 lines.
 
+Both examples take the CLI's board options (`--size`, `--rows`, `--cols`,
+`-k`), resolved by the same rule: 0 for any of them is an error.
+
 ```bash
 python3 examples/learn_from_solver.py --size 3
 python3 -m n_in_a_row match --a examples.learn_from_solver:agent --b perfect --games 100
@@ -200,9 +205,11 @@ position with 14 empty cells), hence the cache. A labeller reuses one
 engine across positions; every tic-tac-toe label is checked against
 brute-force minimax, mate distance included.
 
-Zoo agents have specs of their own, read by `zoo.load` (anything else goes
-to `load_agent`), and factories (each takes an optional `rng`)
-that work as `module:factory` specs anywhere:
+Zoo agents have specs of their own, which `load_agent` reads like any
+other, so they work anywhere a spec does (CLI, GUI, `zoo.load`) and compose
+with `noisy:` in either order (`noisy:0.2:saboteur:0.1`,
+`saboteur:0.1:noisy:0.2`). There are also factories (each takes an
+optional `rng`) that work as `module:factory` specs:
 
 | spec | plays |
 |---|---|

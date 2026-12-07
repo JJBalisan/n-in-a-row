@@ -27,7 +27,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from n_in_a_row import agents, arena, env as rl_env
+from n_in_a_row import agents, arena, env as rl_env, shape_args
 from n_in_a_row.harness import trainer
 
 WEIGHTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "policy.npz")
@@ -202,8 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--games", type=int, default=30000)
     p.add_argument("--opponent", default="random")
-    p.add_argument("--size", type=int, default=3)
-    p.add_argument("-k", "--k", type=int, default=None)
+    shape_args.add_args(p)
     p.add_argument("--hidden", type=int, default=128)
     p.add_argument("--lr", type=float, default=0.05)
     p.add_argument("--batch", type=int, default=64)
@@ -217,8 +216,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--eval-games", type=int, default=200)
     args = p.parse_args(argv)
-    rows = cols = args.size
-    k = args.k or min(rows, cols)
+    rows, cols, k = shape_args.parse(p, args)
 
     print(
         f"training a {args.hidden}-unit policy on {rows}x{cols} (k={k}) "

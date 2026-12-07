@@ -30,8 +30,6 @@ from typing import NamedTuple
 
 from n_in_a_row import game, search
 
-_MATE = search.WIN // 2
-
 #: The label cache format and engine; files with another stamp are refused.
 #: Unstamped files (0) were written by v1.1.0, whose labels are exact, and
 #: are adopted.
@@ -77,16 +75,11 @@ def outcome_of(value: float) -> int:
     Returns:
         The game-theoretic outcome class.
     """
-    if value > _MATE:
-        return 1
-    if value < -_MATE:
-        return -1
-    return 0
+    return search.decode_score(value).outcome
 
 
 def _make_label(move: int, value: float) -> MoveLabel:
-    outcome = outcome_of(value)
-    plies = None if outcome == 0 else round(search.WIN - abs(value))
+    outcome, plies = search.decode_score(value)
     return MoveLabel(move, float(value), outcome, plies)
 
 

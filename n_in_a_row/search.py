@@ -25,6 +25,51 @@ EVAL_LIMIT = WIN // 2 - 1
 EXACT, LOWER, UPPER = 0, 1, 2
 
 
+class Score(NamedTuple):
+    """A score decoded into its game-theoretic class; see decode_score.
+
+    Attributes:
+        outcome: 1 for a forced win, -1 for a forced loss, else 0 (a draw
+            when the score is exact, a heuristic eval when it is not).
+        plies: Plies to the end of the game with best play, for a forced
+            win or loss; None otherwise.
+    """
+
+    outcome: int
+    plies: int | None
+
+    @property
+    def moves(self) -> int | None:
+        """The mover's own moves to the end, or None; ``win in N``'s N."""
+        return None if self.plies is None else (self.plies + 1) // 2
+
+
+def decode_score(value: float) -> Score:
+    """Decodes a score from the side to move's point of view.
+
+    The one decoder of mate scores (#58, #59): solve's text, the GUI
+    overlay and the harness labels all read scores through it.
+
+    Args:
+        value: A score as Negamax returns it: ``WIN - plies`` for a forced
+            win, its negative for a forced loss, anything nearer zero
+            for a draw or a heuristic eval.
+
+    Returns:
+        The outcome class and, for a win or loss, the plies to the end.
+    """
+    if value > WIN // 2:
+        return Score(1, round(WIN - value))
+    if value < -WIN // 2:
+        return Score(-1, round(WIN + value))
+    return Score(0, None)
+
+
+def format_eval(value: float) -> str:
+    """A heuristic eval in hundredths, signed, two decimals: ``+0.31``."""
+    return "%+.2f" % (value / 100.0)
+
+
 class SearchResult(NamedTuple):
     """What a search found.
 
@@ -52,12 +97,11 @@ class SearchResult(NamedTuple):
         N counts the mover's own moves.
         """
         if not self.exact:
-            return "eval %+.2f" % (self.value / 100.0)
-        if abs(self.value) < WIN // 2:
+            return f"eval {format_eval(self.value)}"
+        score = decode_score(self.value)
+        if score.outcome == 0:
             return "draw"
-        plies = WIN - abs(self.value)
-        n = (plies + 1) // 2
-        return f"win in {int(n)}" if self.value > 0 else f"loss in {int(n)}"
+        return f"{'win' if score.outcome > 0 else 'loss'} in {score.moves}"
 
 
 def _ordering_bias(rows: int, cols: int) -> list[float]:

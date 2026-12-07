@@ -141,13 +141,13 @@ class PolicyAgent(agents.Agent):
             x.shape[1] != self.policy.W1.shape[0]
             or self.policy.W2.shape[1] != board.size
         ):
-            raise ValueError(
+            raise agents.BoardMismatchError(
                 f"weights fit a board of {self.policy.W2.shape[1]} cells, "
                 f"not {board.rows}x{board.cols}"
             )
         shape = self.policy.shape
         if shape is not None and shape != (board.rows, board.cols, board.k):
-            raise ValueError(
+            raise agents.BoardMismatchError(
                 f"weights fit {shape[0]}x{shape[1]}, {shape[2]} in a row, "
                 f"not {board.rows}x{board.cols}, {board.k} in a row"
             )
@@ -372,9 +372,12 @@ def distil(
 
     Returns:
         The trained network.
+
+    Raises:
+        ValueError: If the shape is not a board (0 included); see
+            ``game.resolve_shape``.
     """
-    cols = cols or rows
-    k = k or min(rows, cols)
+    rows, cols, k = game.resolve_shape(rows, cols, k)
     positions = collect_positions(rows, cols, k, walks, seed)
     X, M, P, _ = dataset(  # noqa: N806 (matrix notation)
         positions, target_fn or solver_targets(depth), augment, log

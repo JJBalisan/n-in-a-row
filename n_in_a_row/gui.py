@@ -28,11 +28,17 @@ except ImportError as exc:  # pragma: no cover
         "The CLI (python3 -m n_in_a_row) needs no extra packages."
     ) from exc
 
-from n_in_a_row import agents, game, search, version
+from n_in_a_row import agents, game, search, shape_args, version
 
 # Longest spinbox text handed to Tcl (the spinboxes allow 15; 12 leaves room
 # for padding, a sign or leading zeros).
 _MAX_NUMBER_CHARS = 12
+
+# The shapes the window plays: rows and cols in MIN_SIDE..MAX_SIDE, and k
+# from MIN_K up to the longer side. main() refuses any other (#41).
+MIN_SIDE = 3
+MAX_SIDE = 15
+MIN_K = 2
 
 BG = "#12150F"
 GRID = "#3A4235"
@@ -145,6 +151,12 @@ class TicTacToeGUI:
         )
 
         self.new_game()
+        if self.opp_var.get().strip() != "human" and self.agent is None:
+            # The command line's opponent failed to load (new_game showed
+            # why) and there is no previous game to keep (#64): start one
+            # against "perfect", as before. Unchanged pending a decision.
+            self.opp_var.set("perfect")
+            self.new_game()
         self.root.after(60, self._poll)
 
     # ---- widgets --------------------------------------------------------
@@ -181,8 +193,8 @@ class TicTacToeGUI:
         self.rows_var = tk.IntVar(value=self.board.rows)
         tk.Spinbox(
             row1,
-            from_=3,
-            to=15,
+            from_=MIN_SIDE,
+            to=MAX_SIDE,
             width=3,
             textvariable=self.rows_var,
             bg=CELL,
@@ -196,8 +208,8 @@ class TicTacToeGUI:
         self.cols_var = tk.IntVar(value=self.board.cols)
         tk.Spinbox(
             row1,
-            from_=3,
-            to=15,
+            from_=MIN_SIDE,
+            to=MAX_SIDE,
             width=3,
             textvariable=self.cols_var,
             bg=CELL,
@@ -211,8 +223,8 @@ class TicTacToeGUI:
         self.k_var = tk.IntVar(value=self.board.k)
         tk.Spinbox(
             row1,
-            from_=3,
-            to=15,
+            from_=MIN_K,
+            to=MAX_SIDE,
             width=3,
             textvariable=self.k_var,
             bg=CELL,
@@ -328,10 +340,26 @@ class TicTacToeGUI:
                     "Rows, cols and in a row must be whole numbers.",
                 )
                 return
+            # Load the opponent before touching the current game too: a spec
+            # that fails to load leaves the previous game and opponent as
+            # they were, after the dialog (#64).
+            spec = self.opp_var.get().strip() or "perfect"
+            try:
+                agent = (
+                    None
+                    if spec == "human"
+                    else agents.load_agent(
+                        spec, self.rng, board=game.Board(rows, cols, k)
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 - shown in a dialog
+                messagebox.showerror("Cannot load opponent", str(exc))
+                return
         # A worker still thinking about the old game cannot be stopped, so
         # its move must not land on this one. Bump before changing the
-        # board: Tk timers, _poll among them, keep firing under the modal
-        # error dialog below.
+        # board. The error dialogs above come before the bump: a Tk timer
+        # (_poll among them) firing under one still belongs to the old
+        # game, which they keep.
         self.generation += 1
         self.thinking = False
         self.why = ""
@@ -341,19 +369,9 @@ class TicTacToeGUI:
             self.cols_var.set(cols)
             self.k_var.set(k)
             self.board = game.Board(rows, cols, k)
-            self.opponent_spec = self.opp_var.get().strip() or "perfect"
+            self.opponent_spec = spec
             self.human_side = game.X if self.side_var.get() == "X" else game.O
-            try:
-                self.agent = (
-                    None
-                    if self.opponent_spec == "human"
-                    else agents.load_agent(self.opponent_spec, self.rng)
-                )
-            except Exception as exc:  # noqa: BLE001 - shown in a dialog
-                messagebox.showerror("Cannot load opponent", str(exc))
-                self.opponent_spec = "perfect"
-                self.opp_var.set("perfect")
-                self.agent = agents.load_agent("perfect", self.rng)
+            self.agent = agent
             self.agent_lock = self._lock_for(self.agent)
         self.solver_values = {}
         self.draw()
@@ -395,9 +413,9 @@ class TicTacToeGUI:
         Raises:
             tk.TclError: A spinbox does not hold a whole number.
         """
-        rows = max(3, min(15, self._whole(self.rows_var)))
-        cols = max(3, min(15, self._whole(self.cols_var)))
-        k = max(2, min(max(rows, cols), self._whole(self.k_var)))
+        rows = max(MIN_SIDE, min(MAX_SIDE, self._whole(self.rows_var)))
+        cols = max(MIN_SIDE, min(MAX_SIDE, self._whole(self.cols_var)))
+        k = max(MIN_K, min(max(rows, cols), self._whole(self.k_var)))
         return rows, cols, k
 
     def _whole(self, var: tk.IntVar) -> int:
@@ -721,11 +739,13 @@ class TicTacToeGUI:
 
     def _solver_tag(self, result: search.SearchResult) -> tuple[str, str]:
         if not result.exact:
-            return ("%+.1f" % (result.value / 1000.0), EVEN)
-        if abs(result.value) < search.WIN // 2:
+            return (search.format_eval(result.value), EVEN)
+        score = search.decode_score(result.value)
+        if score.outcome == 0:
             return ("D", EVEN)
-        n = (search.WIN - abs(result.value) + 1) // 2
-        return (f"W{int(n)}", GOOD) if result.value > 0 else (f"L{int(n)}", BAD)
+        if score.outcome > 0:
+            return (f"W{score.moves}", GOOD)
+        return (f"L{score.moves}", BAD)
 
     def _update_status(self) -> None:
         b = self.board
@@ -777,6 +797,11 @@ def main(argv: list[str] | None = None) -> int:
 
     Returns:
         0.
+
+    Raises:
+        SystemExit: 2, with a usage error, for a board shape the window
+            would not play as given (rows or cols outside 3..15, or k
+            outside 2..max(rows, cols)).
     """
     p = argparse.ArgumentParser(
         prog="n-in-a-row-gui", description="Play n-in-a-row in a window."
@@ -786,15 +811,13 @@ def main(argv: list[str] | None = None) -> int:
         action="version",
         version=f"%(prog)s {version.repo_version()}",
     )
-    p.add_argument("--size", type=int, default=3, metavar="N")
-    p.add_argument("--rows", type=int, default=None)
-    p.add_argument("--cols", type=int, default=None)
-    p.add_argument("-k", "--k", type=int, default=None)
+    shape_args.add_args(p)
     p.add_argument(
         "--opponent",
         default="perfect",
         help="agent spec: random, greedy, perfect, negamax:D, time:S, "
-        "noisy:P:AGENT, human, or module:attribute",
+        "noisy:P:AGENT, human, a zoo spec (saboteur:RATE and others), "
+        "or module:attribute",
     )
     p.add_argument("--side", default="X", choices=["X", "O", "x", "o"])
     p.add_argument(
@@ -803,9 +826,25 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seed", type=int, default=None)
     args = p.parse_args(argv)
 
-    rows = args.rows if args.rows is not None else args.size
-    cols = args.cols if args.cols is not None else rows
-    k = args.k if args.k is not None else min(rows, cols)
+    rows, cols, k = shape_args.requested(args)
+    try:
+        rows, cols, k = game.resolve_shape(rows, cols, k)
+    except ValueError:
+        playable = False
+    else:
+        playable = k >= MIN_K
+    # Refuse a shape the window would not play as given: its controls
+    # clamp rows and cols to 3..15 and k to 2..max(rows, cols) (#41).
+    if not (
+        playable
+        and MIN_SIDE <= rows <= MAX_SIDE
+        and MIN_SIDE <= cols <= MAX_SIDE
+    ):
+        with_k = "" if k is None else f" with k={k}"
+        p.error(
+            f"cannot play a {rows}x{cols} board{with_k}: rows and cols "
+            f"must be {MIN_SIDE}..{MAX_SIDE}, and k {MIN_K}..max(rows, cols)"
+        )
 
     root = tk.Tk()
     TicTacToeGUI(

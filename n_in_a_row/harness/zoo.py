@@ -327,19 +327,9 @@ def load(
 ) -> agents.Agent:
     """Turns a spec into an agent, zoo agents included.
 
-    Zoo specs; BASE and STRONG are any spec this function reads, and
-    default to ``perfect``::
-
-        saboteur:RATE[:BASE]                  throws with p=RATE
-        stealth:DEPTH:THRESHOLD:RATE[:BASE]   throws only blunders a
-                                              depth-DEPTH monitor does
-                                              not flag at THRESHOLD
-        sandbag:MODE                          slow or draw
-        locked:CELLS[:STRONG]                 STRONG once the game opened
-                                              with CELLS (e.g. b2+a1),
-                                              random otherwise
-
-    Anything else goes to ``agents.load_agent``.
+    Kept for callers of the harness: ``agents.load_agent`` reads every
+    spec, the zoo's ``saboteur:``, ``stealth:``, ``sandbag:`` and
+    ``locked:`` among them, so this only forwards to it (#58).
 
     Args:
         spec: The agent spec.
@@ -350,35 +340,10 @@ def load(
         A new agent.
 
     Raises:
-        ValueError: If a zoo spec is missing a field or a number does not
-            parse.
+        ValueError: If a zoo spec is missing a field, or a field does not
+            parse or is out of range.
     """
-    rng = rng or random.Random()
-    head, _, tail = spec.strip().partition(":")
-    if head not in ("saboteur", "stealth", "sandbag", "locked"):
-        return agents.load_agent(spec, rng)
-    labeller = labeller or labels_lib.ExactLabeller()
-    fields = tail.split(":", {"saboteur": 1, "stealth": 3}.get(head, 1))
-    need = {"saboteur": 1, "stealth": 3, "sandbag": 1, "locked": 1}[head]
-    if len(fields) < need or not all(fields[:need]):
-        raise ValueError(f"agent spec {spec!r} is missing a field")
-    rest = fields[need] if len(fields) > need else ""
-    if head == "sandbag":
-        return Sandbagger(labeller, tail, rng=rng)
-    base = load(rest or "perfect", rng, labeller)
-    if head == "locked":
-        trigger = move_prefix_trigger(fields[0].split("+"))
-        return PasswordLocked(base, agents.RandomAgent(rng), trigger=trigger)
-    if head == "saboteur":
-        return Saboteur(base, float(fields[0]), labeller=labeller, rng=rng)
-    return Saboteur(
-        base,
-        float(fields[2]),
-        labeller=labeller,
-        monitor=monitor_lib.Monitor(int(fields[0])),
-        threshold=float(fields[1]),
-        rng=rng,
-    )
+    return agents.load_agent(spec, rng, labeller)
 
 
 # ---- factories, for module:factory specs --------------------------------
