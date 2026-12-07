@@ -302,6 +302,11 @@ ZOO_HEADS = ("saboteur", "stealth", "sandbag", "locked")
 #: a slip, refused rather than run.
 MAX_SPEC_DEPTH = 1000
 
+#: The largest ``stealth:`` THRESHOLD, either way from 0. A monitor's
+#: suspicion is a gap between two scores from ``-search.WIN`` to
+#: ``search.WIN``, so it is never above this.
+MAX_SPEC_THRESHOLD = 2 * search.WIN
+
 
 class SpecAttributeError(AttributeError, ValueError):
     """A ``module:attribute`` spec whose module has no such attribute.
@@ -380,8 +385,10 @@ def load_agent(
     they compose: ``noisy:0.2:saboteur:0.1``, ``saboteur:0.1:noisy:0.2``.
     D and DEPTH are whole numbers from 1 to :data:`MAX_SPEC_DEPTH`
     (1000), and S a number of seconds above 0 (not ``inf`` or NaN). P and
-    RATE are from 0 to 1, and CELLS names each cell once; given a board,
-    each cell must be on it.
+    RATE are from 0 to 1, THRESHOLD a number from
+    ``-MAX_SPEC_THRESHOLD`` to :data:`MAX_SPEC_THRESHOLD` (2000000; not
+    ``inf`` or NaN), and CELLS names each cell once; given a board, each
+    cell must be on it.
 
     Anything else is read as ``module.path:attribute``. The attribute may be an
     :class:`Agent`, an Agent subclass, or a factory returning an Agent or an
@@ -586,6 +593,12 @@ def _load_zoo(
     if depth < 1:
         raise ValueError(f"agent spec {spec!r}: DEPTH must be at least 1")
     threshold = _number(spec, "THRESHOLD", fields[1], float)
+    if not -MAX_SPEC_THRESHOLD <= threshold <= MAX_SPEC_THRESHOLD:
+        raise ValueError(
+            f"agent spec {spec!r}: THRESHOLD must be a number from"
+            f" {-MAX_SPEC_THRESHOLD} to {MAX_SPEC_THRESHOLD}, not"
+            f" {fields[1]!r}"
+        )
     rate = _probability(spec, "RATE", fields[2])
     base = load_agent(rest or "perfect", rng, labeller, board)
     return zoo.Saboteur(

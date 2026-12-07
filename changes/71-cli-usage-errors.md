@@ -28,8 +28,9 @@
   naming the spec, exit 2, where it gave a `TypeError` traceback (#71).
 - The zoo's and `noisy:`'s spec fields are checked when the spec loads: a
   rate or P from 0 to 1, a `stealth:` depth a whole number from 1 (to
-  1000; see below) and its threshold a number, and `locked:` cells each
-  named once and on the board. In 1.4.0 the CLI could not load a zoo spec at all (`match --a
+  1000; see below) and its threshold a number from -2000000 to 2000000
+  (not `inf`, the largest suspicion a monitor gives being 2000000), and
+  `locked:` cells each named once and on the board. In 1.4.0 the CLI could not load a zoo spec at all (`match --a
   locked:b2` ended with a `ModuleNotFoundError: No module named 'locked'`
   traceback, exit 1, and the GUI showed that message), and `zoo.load`
   did not check these fields: through it `locked:zz9` and `locked:+`
@@ -57,3 +58,8 @@
   than Python reads as a whole number (4300 by default) ended with a
   `ValueError: Exceeds the limit (4300 digits) for integer string
   conversion` traceback, exit 1. No search gets near depth 1000 (#71).
+- A `stealth:` THRESHOLD of `inf` or `-inf`, or one beyond 2000000
+  either way (`1e300`; `1e400`, which reads as `inf`), is refused: one
+  `error: agent spec '...': THRESHOLD must be a number from -2000000 to
+  2000000, not '...'` line, exit 2, as `time:inf` is. In 1.4.0
+  `zoo.load` took each of them (#71).
