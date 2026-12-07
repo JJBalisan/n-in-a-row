@@ -34,3 +34,9 @@
   (`saboteur:abc`, which printed `could not convert string to float`),
   are one `error: agent spec '...': ...` line, exit 2 (#71). The GUI's
   New game refuses such a spec in its "Cannot load opponent" dialog.
+- A bad `negamax:D` or `time:S` field names the spec too: `negamax:abc`,
+  `negamax:2.5`, a missing D or S (`negamax`, `time:`) and `time:abc`
+  printed Python's `invalid literal for int()` or `could not convert
+  string to float`, and `negamax:0` printed `max_depth must be at least
+  1, got 0`; each is now `error: agent spec '...': ...`, exit 2.
+  `time:nan` loaded and ran; it is refused the same way (#71).

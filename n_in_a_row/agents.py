@@ -373,8 +373,9 @@ def load_agent(
 
     Every spec that takes another spec reads it with this function, so
     they compose: ``noisy:0.2:saboteur:0.1``, ``saboteur:0.1:noisy:0.2``.
-    P and RATE are from 0 to 1, DEPTH a whole number from 1, and CELLS
-    names each cell once; given a board, each cell must be on it.
+    D is a whole number from 1 and S a number (not NaN). P and RATE are
+    from 0 to 1, DEPTH a whole number from 1, and CELLS names each cell
+    once; given a board, each cell must be on it.
 
     Anything else is read as ``module.path:attribute``. The attribute may be an
     :class:`Agent`, an Agent subclass, or a factory returning an Agent or an
@@ -396,10 +397,10 @@ def load_agent(
         A new agent, or the attribute itself when it is an Agent instance.
 
     Raises:
-        ValueError: If a built-in's numeric tail does not parse, a zoo or
-            ``noisy:`` field is missing or out of range (the message names
-            the spec), or the spec is unknown and has no attribute part or
-            a relative module path.
+        ValueError: If a built-in's, a zoo spec's or ``noisy:``'s field
+            is missing, does not parse or is out of range (the message
+            names the spec), or the spec is unknown and has no attribute
+            part or a relative module path.
         ImportError: If the module cannot be imported.
         SpecAttributeError: If the module has no such attribute.
         SpecTypeError: If the attribute does not yield an agent.
@@ -442,8 +443,9 @@ def _load_builtin(
         The agent, or None when ``head`` is not a built-in.
 
     Raises:
-        ValueError: If a numeric tail does not parse, or ``noisy:``'s P is
-            out of range.
+        ValueError: Naming the spec, if ``negamax:``'s D is not a whole
+            number from 1, ``time:``'s S is not a number (NaN included),
+            or ``noisy:``'s P is not from 0 to 1.
     """
     agent: Agent | None
     if head == "noisy":
@@ -455,9 +457,14 @@ def _load_builtin(
     elif head == "perfect":
         agent = NegamaxAgent(depth=None, rng=rng)
     elif head == "negamax":
-        agent = NegamaxAgent(depth=int(tail), rng=rng)
+        depth = int(_number(spec, "D", tail, int))
+        try:
+            agent = NegamaxAgent(depth=depth, rng=rng)
+        except ValueError as exc:  # a depth below 1
+            raise ValueError(f"agent spec {spec!r}: {exc}") from exc
     elif head == "time":
-        agent = NegamaxAgent(depth=None, time_limit=float(tail), rng=rng)
+        seconds = _number(spec, "S", tail, float)
+        agent = NegamaxAgent(depth=None, time_limit=seconds, rng=rng)
     elif head == "human":
         agent = HumanAgent()
     else:
