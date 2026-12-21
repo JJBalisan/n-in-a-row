@@ -44,8 +44,10 @@ its number; one with only dots before .md (..md, ...md) is refused.
         `## [X.Y.Z] - date` section below an empty [Unreleased], in section
         order and, within a section, in fragment order (leading number,
         then name); rewrites the compare links at the bottom; deletes the
-        fragments. Refuses, changing nothing, if anything fails to parse
-        or nothing is waiting. Then commit, merge, tag vX.Y.Z as before.
+        fragments. The version must exceed the highest X.Y.Z in this
+        changelog, which supplies the previous tag for the compare link.
+        Use separate changelogs on maintenance branches. If parsing fails
+        or nothing is waiting, nothing changes.
 
 Exit 64 on usage. Standard library only, Python 3.9 or later.
 
@@ -356,6 +358,14 @@ def _is_date(text: str) -> bool:
     return True
 
 
+def _version_key(version: str) -> tuple[int, ...]:
+    """Order numeric releases by major, minor and patch independently."""
+    try:
+        return tuple(int(part) for part in version.split('.'))
+    except ValueError as exc:
+        raise ChangelogError('version number too long') from exc
+
+
 def release(root: pathlib.Path, version: str, date: str) -> list[pathlib.Path]:
     """Folds everything waiting into a new section; see the module doc.
 
@@ -363,8 +373,9 @@ def release(root: pathlib.Path, version: str, date: str) -> list[pathlib.Path]:
         The fragment paths it removed.
 
     Raises:
-        ChangelogError: on a bad version or date, an existing section, a
-            parse error or nothing to release. Nothing is written then.
+        ChangelogError: on a bad version or date, a non-increasing
+            release, a parse error or nothing to release. Nothing is
+            written then.
     """
     if not VERSION.fullmatch(version):
         raise ChangelogError(f'version {version!r}: want X.Y.Z')
@@ -374,6 +385,9 @@ def release(root: pathlib.Path, version: str, date: str) -> list[pathlib.Path]:
     released = RELEASE_HEADING.findall(text)
     if version in released:
         raise ChangelogError(f'{CHANGELOG} already has a [{version}] section')
+    previous = max(released, key=_version_key, default=None)
+    if previous and _version_key(version) <= _version_key(previous):
+        raise ChangelogError(f'version {version} must be newer than {previous}')
     merged, paths = collect(root)
     if not merged:
         raise ChangelogError(
@@ -382,7 +396,6 @@ def release(root: pathlib.Path, version: str, date: str) -> list[pathlib.Path]:
         )
     head, _, rest = split_unreleased(text)
     section = f'## [{version}] - {date}\n\n' + render(merged) + '\n'
-    previous = released[0] if released else None
     text = relink(head + '\n' + section + rest, version, previous)
     _write(root / CHANGELOG, text)
     for path in paths:
