@@ -17,7 +17,9 @@ few words), holding Keep a Changelog sections and their bullets only:
 
 Sections: Added, Changed, Deprecated, Removed, Fixed, Security, any number
 and any order. changes/README.md and changes/.gitkeep are not fragments,
-nor is any dotfile there (.DS_Store, editor swap files).
+nor is any dotfile there (.DS_Store, editor swap files). A dot-named
+.md file with a name after its dot (.9-fix.md) is a fragment and sorts by
+its number; one with only dots before .md (..md, ...md) is refused.
 
     changelog.py check
         Checks every fragment, and the entries still written under
@@ -42,8 +44,10 @@ nor is any dotfile there (.DS_Store, editor swap files).
         `## [X.Y.Z] - date` section below an empty [Unreleased], in section
         order and, within a section, in fragment order (leading number,
         then name); rewrites the compare links at the bottom; deletes the
-        fragments. Refuses, changing nothing, if anything fails to parse
-        or nothing is waiting. Then commit, merge, tag vX.Y.Z as before.
+        fragments. The version must exceed the highest X.Y.Z in this
+        changelog, which supplies the previous tag for the compare link.
+        Use separate changelogs on maintenance branches. If parsing fails
+        or nothing is waiting, nothing changes.
 
 Exit 64 on usage. Standard library only, Python 3.9 or later.
 
@@ -55,6 +59,7 @@ elsewhere. The canonical copy is dev-toolchain's templates/changelog.py.
 from __future__ import annotations
 
 import datetime as dt
+import os
 import pathlib
 import re
 import subprocess
@@ -87,7 +92,9 @@ NEWEST = (
 
 UNRELEASED = '## [Unreleased]'
 RELEASE_HEADING = re.compile(r'^## \[(\d+\.\d+\.\d+)\]', re.MULTILINE)
-UNRELEASED_END = re.compile(r'^(## |\[[^\]]+\]: )', re.MULTILINE)
+# Only a release heading or a link definition ends [Unreleased]'s body, so
+# a mis-levelled `## Added` stays in it, where `check` refuses it.
+UNRELEASED_END = re.compile(r'^(## \[|\[[^\]]+\]: )', re.MULTILINE)
 UNRELEASED_LINK = re.compile(
     r'^\[Unreleased\]: (https?://\S+?)/(?:compare|commits|tree)/\S*$',
     re.MULTILINE,
@@ -176,9 +183,29 @@ def parse(text: str, where: str, offset: int = 0) -> Entries:
 
 
 def fragment_order(name: str) -> tuple[int, int, str]:
-    """Sorts fragments by leading number, then name; unnumbered ones last."""
-    match = re.match(r'\d+', name)
+    """Sorts fragments by leading number, then name; unnumbered ones last.
+
+    Leading dots are skipped, so `.9-fix.md` sorts as 9.
+    """
+    match = re.match(r'\d+', name.lstrip('.'))
     return (0, int(match.group()), name) if match else (1, 0, name)
+
+
+def _ignored_backup(path: pathlib.Path) -> bool:
+    """Check a non-Markdown file against its own Git ignore rules."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    try:
+        result = subprocess.run(  # noqa: S603 - no shell, literal file name
+            ['git', 'check-ignore', '-q', '--', './' + path.name],  # noqa: S607
+            cwd=path.parent,
+            env=env,
+            capture_output=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
 
 
 def fragments(root: pathlib.Path) -> list[pathlib.Path]:
@@ -192,9 +219,22 @@ def fragments(root: pathlib.Path) -> list[pathlib.Path]:
         return []
     found = []
     for path in folder.iterdir():
-        if path.name in NOT_FRAGMENTS or path.name.startswith('.'):
+        if path.name in NOT_FRAGMENTS or path.name.startswith(('._', '.#')):
+            continue  # AppleDouble files and Emacs locks
+        # By name, not Path.suffix: from Python 3.14 `Path('..md').suffix`
+        # is '', which would skip `..md` as a dotfile below.
+        is_md = path.name.endswith('.md') and path.name != '.md'
+        if is_md and not path.name[: -len('.md')].strip('.'):
+            # `..md`, `...md`: a dot-named fragment needs a name after it.
+            raise ChangelogError(
+                f'{CHANGES}/{path.name}: not a fragment name (a name must '
+                'follow the leading dot)'
+            )
+        if path.name.startswith('.') and not is_md:
             continue
-        if path.suffix != '.md' or not path.is_file():
+        if not is_md and path.is_file() and _ignored_backup(path):
+            continue
+        if not is_md or not path.is_file():
             raise ChangelogError(f'{CHANGES}/{path.name}: not a .md file')
         found.append(path)
     return sorted(found, key=lambda p: fragment_order(p.name))
@@ -205,7 +245,7 @@ def split_unreleased(text: str) -> tuple[str, str, str]:
 
     Returns:
         The head through the [Unreleased] line, its body, and the rest from
-        the next ## heading or link definition on.
+        the next release heading or link definition on.
 
     Raises:
         ChangelogError: when there is no [Unreleased] heading.
@@ -294,6 +334,10 @@ def relink(text: str, version: str, previous: str | None) -> str:
     base = match.group(1)
     if previous:
         target = f'{base}/compare/v{previous}...v{version}'
+    elif base.endswith('/-'):
+        target = f'{base}/tags/v{version}'
+    elif 'gitlab' in base.split('/')[2]:
+        target = f'{base}/-/tags/v{version}'
     else:
         target = f'{base}/releases/tag/v{version}'
     lines = (
@@ -314,6 +358,14 @@ def _is_date(text: str) -> bool:
     return True
 
 
+def _version_key(version: str) -> tuple[int, ...]:
+    """Order numeric releases by major, minor and patch independently."""
+    try:
+        return tuple(int(part) for part in version.split('.'))
+    except ValueError as exc:
+        raise ChangelogError('version number too long') from exc
+
+
 def release(root: pathlib.Path, version: str, date: str) -> list[pathlib.Path]:
     """Folds everything waiting into a new section; see the module doc.
 
@@ -321,8 +373,9 @@ def release(root: pathlib.Path, version: str, date: str) -> list[pathlib.Path]:
         The fragment paths it removed.
 
     Raises:
-        ChangelogError: on a bad version or date, an existing section, a
-            parse error or nothing to release. Nothing is written then.
+        ChangelogError: on a bad version or date, a non-increasing
+            release, a parse error or nothing to release. Nothing is
+            written then.
     """
     if not VERSION.fullmatch(version):
         raise ChangelogError(f'version {version!r}: want X.Y.Z')
@@ -332,6 +385,9 @@ def release(root: pathlib.Path, version: str, date: str) -> list[pathlib.Path]:
     released = RELEASE_HEADING.findall(text)
     if version in released:
         raise ChangelogError(f'{CHANGELOG} already has a [{version}] section')
+    previous = max(released, key=_version_key, default=None)
+    if previous and _version_key(version) <= _version_key(previous):
+        raise ChangelogError(f'version {version} must be newer than {previous}')
     merged, paths = collect(root)
     if not merged:
         raise ChangelogError(
@@ -340,7 +396,6 @@ def release(root: pathlib.Path, version: str, date: str) -> list[pathlib.Path]:
         )
     head, _, rest = split_unreleased(text)
     section = f'## [{version}] - {date}\n\n' + render(merged) + '\n'
-    previous = released[0] if released else None
     text = relink(head + '\n' + section + rest, version, previous)
     _write(root / CHANGELOG, text)
     for path in paths:
