@@ -17,7 +17,9 @@ few words), holding Keep a Changelog sections and their bullets only:
 
 Sections: Added, Changed, Deprecated, Removed, Fixed, Security, any number
 and any order. changes/README.md and changes/.gitkeep are not fragments,
-nor is any dotfile there (.DS_Store, editor swap files).
+nor is any dotfile there (.DS_Store, editor swap files). A dot-named
+.md file with a name after its dot (.9-fix.md) is a fragment and sorts by
+its number; one with only dots before .md (..md, ...md) is refused.
 
     changelog.py check
         Checks every fragment, and the entries still written under
@@ -87,7 +89,9 @@ NEWEST = (
 
 UNRELEASED = '## [Unreleased]'
 RELEASE_HEADING = re.compile(r'^## \[(\d+\.\d+\.\d+)\]', re.MULTILINE)
-UNRELEASED_END = re.compile(r'^(## |\[[^\]]+\]: )', re.MULTILINE)
+# Only a release heading or a link definition ends [Unreleased]'s body, so
+# a mis-levelled `## Added` stays in it, where `check` refuses it.
+UNRELEASED_END = re.compile(r'^(## \[|\[[^\]]+\]: )', re.MULTILINE)
 UNRELEASED_LINK = re.compile(
     r'^\[Unreleased\]: (https?://\S+?)/(?:compare|commits|tree)/\S*$',
     re.MULTILINE,
@@ -176,8 +180,11 @@ def parse(text: str, where: str, offset: int = 0) -> Entries:
 
 
 def fragment_order(name: str) -> tuple[int, int, str]:
-    """Sorts fragments by leading number, then name; unnumbered ones last."""
-    match = re.match(r'\d+', name)
+    """Sorts fragments by leading number, then name; unnumbered ones last.
+
+    Leading dots are skipped, so `.9-fix.md` sorts as 9.
+    """
+    match = re.match(r'\d+', name.lstrip('.'))
     return (0, int(match.group()), name) if match else (1, 0, name)
 
 
@@ -192,9 +199,20 @@ def fragments(root: pathlib.Path) -> list[pathlib.Path]:
         return []
     found = []
     for path in folder.iterdir():
-        if path.name in NOT_FRAGMENTS or path.name.startswith('.'):
+        if path.name in NOT_FRAGMENTS or path.name.startswith(('._', '.#')):
+            continue  # AppleDouble files and Emacs locks
+        # By name, not Path.suffix: from Python 3.14 `Path('..md').suffix`
+        # is '', which would skip `..md` as a dotfile below.
+        is_md = path.name.endswith('.md') and path.name != '.md'
+        if is_md and not path.name[: -len('.md')].strip('.'):
+            # `..md`, `...md`: a dot-named fragment needs a name after it.
+            raise ChangelogError(
+                f'{CHANGES}/{path.name}: not a fragment name (a name must '
+                'follow the leading dot)'
+            )
+        if path.name.startswith('.') and not is_md:
             continue
-        if path.suffix != '.md' or not path.is_file():
+        if not is_md or not path.is_file():
             raise ChangelogError(f'{CHANGES}/{path.name}: not a .md file')
         found.append(path)
     return sorted(found, key=lambda p: fragment_order(p.name))
@@ -205,7 +223,7 @@ def split_unreleased(text: str) -> tuple[str, str, str]:
 
     Returns:
         The head through the [Unreleased] line, its body, and the rest from
-        the next ## heading or link definition on.
+        the next release heading or link definition on.
 
     Raises:
         ChangelogError: when there is no [Unreleased] heading.
@@ -294,6 +312,10 @@ def relink(text: str, version: str, previous: str | None) -> str:
     base = match.group(1)
     if previous:
         target = f'{base}/compare/v{previous}...v{version}'
+    elif base.endswith('/-'):
+        target = f'{base}/tags/v{version}'
+    elif 'gitlab' in base.split('/')[2]:
+        target = f'{base}/-/tags/v{version}'
     else:
         target = f'{base}/releases/tag/v{version}'
     lines = (
