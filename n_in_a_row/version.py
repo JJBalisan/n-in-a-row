@@ -97,6 +97,8 @@ def run_git(*args: str) -> str | None:
             argv,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=TIMEOUT_SECONDS,
             check=False,
             env=env,

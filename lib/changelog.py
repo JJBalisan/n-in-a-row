@@ -57,6 +57,7 @@ elsewhere. The canonical copy is dev-toolchain's templates/changelog.py.
 from __future__ import annotations
 
 import datetime as dt
+import os
 import pathlib
 import re
 import subprocess
@@ -188,6 +189,23 @@ def fragment_order(name: str) -> tuple[int, int, str]:
     return (0, int(match.group()), name) if match else (1, 0, name)
 
 
+def _ignored_backup(path: pathlib.Path) -> bool:
+    """Check a non-Markdown file against its own Git ignore rules."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    try:
+        result = subprocess.run(  # noqa: S603 - no shell, literal file name
+            ['git', 'check-ignore', '-q', '--', './' + path.name],  # noqa: S607
+            cwd=path.parent,
+            env=env,
+            capture_output=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
 def fragments(root: pathlib.Path) -> list[pathlib.Path]:
     """Lists the fragment files under changes/, in fold order.
 
@@ -211,6 +229,8 @@ def fragments(root: pathlib.Path) -> list[pathlib.Path]:
                 'follow the leading dot)'
             )
         if path.name.startswith('.') and not is_md:
+            continue
+        if not is_md and path.is_file() and _ignored_backup(path):
             continue
         if not is_md or not path.is_file():
             raise ChangelogError(f'{CHANGES}/{path.name}: not a .md file')
