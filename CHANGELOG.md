@@ -12,6 +12,13 @@ a MAJOR change breaks the public API (`game`, `search`, `agents`, `arena`,
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-31
+
+### Changed
+
+- `lib/changelog.py new` takes the issue number from `--issue` and no longer
+  guesses the next one, synced from dev-toolchain (#95).
+
 ## [1.5.0] - 2026-12-21
 
 ### Added
@@ -366,7 +373,8 @@ a MAJOR change breaks the public API (`game`, `search`, `agents`, `arena`,
   board's shape or run length changes, and stores mate scores relative to
   the stored position, so a reused entry no longer misjudges a mate.
 
-[Unreleased]: https://github.com/JJBalisan/n-in-a-row/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/JJBalisan/n-in-a-row/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/JJBalisan/n-in-a-row/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/JJBalisan/n-in-a-row/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/JJBalisan/n-in-a-row/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/JJBalisan/n-in-a-row/compare/v1.2.0...v1.3.0
