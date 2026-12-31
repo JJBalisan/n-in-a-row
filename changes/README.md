@@ -3,8 +3,9 @@
 One file per change, never an edit to `## [Unreleased]` in `CHANGELOG.md`:
 two PRs that both add lines there conflict, and these files cannot.
 
-Name it `<number>-<slug>.md`, the issue or PR number, then a few words
-(`119-gh-runners-scan.md`). Write Keep a Changelog sections and their
+Name it `<number>-<slug>.md`, the issue number, then a few words
+(`119-gh-runners-scan.md`); with no issue, name it `<slug>.md` until the PR
+exists, then add the PR's number. Write Keep a Changelog sections and their
 bullets only, a continuation line indented:
 
 ```markdown

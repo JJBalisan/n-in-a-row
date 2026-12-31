@@ -66,3 +66,6 @@ max-statements = 50      # ~ pyguide 3.18 "about 40 lines"
 # N803/N806: the NumPy code keeps matrix notation (X, W1, dW2, H).
 "examples/**" = ["T20", "D", "E402", "N803", "N806"]
 "n_in_a_row/cli.py" = ["T20"]   # printing is the command line's job
+# Copied from dev-toolchain, whose other repos need its noqa for B905; that
+# rule is off at py39, so the noqa looks unused here.
+"lib/changelog.py" = ["RUF100"]

@@ -7,8 +7,9 @@ merge button ignores .gitattributes merge drivers, so the fix is to stop
 sharing the lines: each change adds its own file under changes/, and a
 release folds them into CHANGELOG.md.
 
-A fragment is changes/<number>-<slug>.md (the issue or PR number, then a
-few words), holding Keep a Changelog sections and their bullets only:
+A fragment is changes/<number>-<slug>.md (the issue number, then a few
+words; with no issue, changes/<slug>.md until the PR exists, then the PR's
+number), holding Keep a Changelog sections and their bullets only:
 
     ### Fixed
 
@@ -30,15 +31,15 @@ its number; one with only dots before .md (..md, ...md) is refused.
         on stderr.
     changelog.py show
         Prints the sections the next release would add.
-    changelog.py new SLUG [--section S]
-        Writes changes/<n>-SLUG.md, n being the number the next issue or
-        PR will get (the newest one's plus one, from `gh api`, run in the
-        repo so gh names it from the remote), holding a `### S` heading
-        (Changed by default) and a `- TODO (#n).` bullet that `check`
-        refuses until it is filled in. Without gh, or when gh fails, it
-        writes changes/SLUG.md, which folds after the numbered ones; rename
-        it once the PR has a number. Prints the path it wrote; never
-        overwrites. SLUG is lowercase words joined by hyphens.
+    changelog.py new SLUG [--issue N] [--section S]
+        Writes changes/N-SLUG.md, N being the issue's number, holding a
+        `### S` heading (Changed by default) and a `- TODO (#N).` bullet
+        that `check` refuses until it is filled in. With no --issue it
+        writes changes/SLUG.md, which folds after the numbered ones: once
+        the PR exists, put its number in the name and the bullet. It never
+        guesses a number, as another issue or PR can take it (#247).
+        Prints the path it wrote; never overwrites. SLUG is lowercase
+        words joined by hyphens.
     changelog.py release X.Y.Z [--date YYYY-MM-DD]
         Folds [Unreleased]'s entries, then the fragments, into a new
         `## [X.Y.Z] - date` section below an empty [Unreleased], in section
@@ -72,7 +73,7 @@ NOT_FRAGMENTS = ('README.md', '.gitkeep')
 SECTIONS = ('Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security')
 EX_USAGE = 64
 USAGE = (
-    'usage: changelog.py check | show | new SLUG [--section S] | '
+    'usage: changelog.py check | show | new SLUG [--issue N] [--section S] | '
     'release X.Y.Z [--date YYYY-MM-DD]'
 )
 DEFAULT_SECTION = 'Changed'
@@ -80,15 +81,6 @@ DEFAULT_SECTION = 'Changed'
 # entry that merely starts with TODO is a real one.
 TODO = re.compile(r'- TODO( \(#[0-9]+\))?\.?')
 TODO_TEXT = '- TODO'
-# The newest issue or PR, open or closed; gh fills {owner}/{repo} from the
-# remote of the directory it runs in.
-NEWEST = (
-    'gh',
-    'api',
-    'repos/{owner}/{repo}/issues?state=all&per_page=1',
-    '--jq',
-    '.[0].number',
-)
 
 UNRELEASED = '## [Unreleased]'
 RELEASE_HEADING = re.compile(r'^## \[(\d+\.\d+\.\d+)\]', re.MULTILINE)
@@ -102,6 +94,7 @@ UNRELEASED_LINK = re.compile(
 # Matched with fullmatch: `$` also matches before a trailing newline.
 VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
 DATE = re.compile(r'([0-9]{4})-([0-9]{2})-([0-9]{2})')
+ISSUE = re.compile(r'[1-9][0-9]*')
 SLUG = re.compile(r'[a-z][a-z0-9]*(-[a-z0-9]+)*')
 
 Entries = dict[str, list[str]]
@@ -403,37 +396,17 @@ def release(root: pathlib.Path, version: str, date: str) -> list[pathlib.Path]:
     return paths
 
 
-def next_number(root: pathlib.Path) -> int | None:
-    """The number the next issue or PR will get, or None without gh."""
-    try:
-        proc = subprocess.run(  # noqa: S603 (NEWEST is a fixed argv)
-            NEWEST,
-            cwd=root,
-            capture_output=True,
-            text=True,
-            encoding='utf-8',
-            timeout=30,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    newest = proc.stdout.strip()
-    if proc.returncode:
-        return None
-    if newest == 'null':  # no issue or PR yet
-        return 1
-    return int(newest) + 1 if newest.isdigit() else None
-
-
-def new(root: pathlib.Path, slug: str, section: str) -> pathlib.Path:
-    """Writes the next fragment; see the module doc.
+def new(
+    root: pathlib.Path, slug: str, section: str, issue: str | None = None
+) -> pathlib.Path:
+    """Writes a fragment; see the module doc.
 
     Returns:
         The path it wrote.
 
     Raises:
-        ChangelogError: on a bad slug or section, no changes/ folder, or a
-            fragment already at that path. Nothing is written then.
+        ChangelogError: on a bad slug, section or issue, no changes/ folder,
+            or a fragment already at that path. Nothing is written then.
     """
     if not SLUG.fullmatch(slug):
         raise ChangelogError(
@@ -444,33 +417,46 @@ def new(root: pathlib.Path, slug: str, section: str) -> pathlib.Path:
         raise ChangelogError(
             f'unknown section {section!r}; use one of ' + ', '.join(SECTIONS)
         )
+    if issue is not None and not ISSUE.fullmatch(issue):
+        raise ChangelogError(
+            f'issue {issue!r}: want its number, in digits alone'
+        )
     if not (root / CHANGES).is_dir():
         raise ChangelogError(
             f'no {CHANGES}/ folder; add {CHANGES}/README.md from '
             "dev-toolchain's templates first"
         )
-    number = next_number(root)
-    name = f'{number}-{slug}.md' if number else f'{slug}.md'
+    name = f'{issue}-{slug}.md' if issue else f'{slug}.md'
     path = root / CHANGES / name
     if path.exists():
         raise ChangelogError(f'{CHANGES}/{name} already exists')
-    ref = f' (#{number})' if number else ''
+    ref = f' (#{issue})' if issue else ''
     _write(path, f'### {section}\n\n{TODO_TEXT}{ref}.\n')
     return path
+
+
+def new_options(args: list[str]) -> dict[str, str] | None:
+    """Reads what follows `new SLUG`; None if it is no use of it."""
+    flags, values = args[::2], args[1::2]
+    known = {'--issue', '--section'}
+    if len(flags) != len(values) or len(set(flags)) != len(flags):
+        return None
+    if not known.issuperset(flags):
+        return None
+    return dict(zip(flags, values))  # noqa: B905 (strict= needs 3.10)
 
 
 def main(argv: list[str]) -> int:
     """Runs one subcommand; returns the exit status."""
     command, args = (argv[0], argv[1:]) if argv else ('', [])
     date = dt.date.today().isoformat()
-    section = DEFAULT_SECTION
+    options = new_options(args[1:]) if command == 'new' and args else None
     if command == 'release' and len(args) == 3 and args[1] == '--date':
         date = args[2]
-    elif command == 'new' and len(args) == 3 and args[1] == '--section':
-        section = args[2]
     elif not (
         (command in ('check', 'show') and not args)
-        or (command in ('new', 'release') and len(args) == 1)
+        or (command == 'release' and len(args) == 1)
+        or options is not None
     ):
         sys.stderr.write(USAGE + '\n')
         return EX_USAGE
@@ -482,12 +468,13 @@ def main(argv: list[str]) -> int:
             sys.stdout.reconfigure(encoding='utf-8', newline='\n')
             sys.stdout.write(render(collect(REPO_ROOT)[0]))
         elif command == 'new':
-            path = new(REPO_ROOT, args[0], section)
+            section = options.get('--section', DEFAULT_SECTION)
+            path = new(REPO_ROOT, args[0], section, options.get('--issue'))
             sys.stdout.write(f'{CHANGES}/{path.name}\n')
-            if not path.name[0].isdigit():
+            if '--issue' not in options:
                 sys.stderr.write(
-                    'gh could not name the next number, so it is unnumbered; '
-                    'rename it to <PR>-<slug>.md once the PR exists\n'
+                    'no --issue N, so it is unnumbered; rename it to '
+                    '<PR>-<slug>.md once the PR exists, and add (#<PR>)\n'
                 )
         else:
             for path in release(REPO_ROOT, args[0], date):
