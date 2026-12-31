@@ -36,7 +36,7 @@ Negamax = search.Negamax
 SearchResult = search.SearchResult
 solve = search.solve
 
-__version__ = "1.5.0"
+__version__ = "1.5.1"
 
 __all__ = [
     "DRAW",
